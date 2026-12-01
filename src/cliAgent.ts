@@ -48,7 +48,12 @@ import {
   DidCommDiscoverFeaturesModule,
 } from '@credo-ts/didcomm'
 import { agentDependencies, DidCommHttpInboundTransport, DidCommWsInboundTransport } from '@credo-ts/node'
-import { OpenId4VcHolderModule, OpenId4VcModule } from '@credo-ts/openid4vc'
+import {
+  OpenId4VcHolderModule,
+  OpenId4VcIssuerService,
+  OpenId4VcModule,
+  OpenId4VciHolderService,
+} from '@credo-ts/openid4vc'
 import { QuestionAnswerModule } from '@credo-ts/question-answer'
 import { TenantsModule } from '@credo-ts/tenants'
 import { X509DidResolver } from '@didx509/credo'
@@ -81,6 +86,7 @@ import {
   getX509CertsByClientToken,
   getX509CertsByUrl,
 } from './utils/oid4vc-agent'
+import { Vcdm2OpenId4vciHolderService, Vcdm2OpenId4VcIssuerService } from './vc-jsonld'
 
 export type Transports = 'ws' | 'http'
 export type InboundTransport = {
@@ -503,6 +509,9 @@ export async function runRestAgent(restConfig: AriesRestConfig) {
     },
     dependencies: agentDependencies,
   })
+
+  agent.dependencyManager.registerSingleton(OpenId4VcIssuerService, Vcdm2OpenId4VcIssuerService)
+  agent.dependencyManager.registerSingleton(OpenId4VciHolderService, Vcdm2OpenId4vciHolderService)
 
   // Register outbound transports
   for (const outboundTransport of outboundTransports) {

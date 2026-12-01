@@ -23,6 +23,7 @@ import {
 
 import { BadRequestError, UnprocessableEntityError } from '../../../errors/errors'
 import { selectKmsBackendForCreate } from '../../../utils/kms/backend'
+import { Vcdm2CredentialRecord } from '../../../vc-jsonld/vcdm2CredentialRecord'
 
 import {
   type BackendAvailability,
@@ -72,9 +73,18 @@ export class HolderBindingMismatchError extends UnprocessableEntityError {}
 export function assertW3cCredentialsBoundToHolderDid(records: unknown[], holderDidUrl: string) {
   const holderDid = parseDid(holderDidUrl).did
   for (const record of records) {
-    if (!(record instanceof W3cCredentialRecord)) continue
+    const subjectIds =
+      record instanceof W3cCredentialRecord
+        ? record.firstCredential.credentialSubjectIds
+        : record instanceof Vcdm2CredentialRecord
+          ? (
+              record.firstCredential as unknown as {
+                resolvedCredential: { credentialSubjectIds: string[] }
+              }
+            ).resolvedCredential.credentialSubjectIds
+          : undefined
+    if (!subjectIds) continue
 
-    const subjectIds = record.firstCredential.credentialSubjectIds
     if (!subjectIds.some((subjectId) => tryParseDid(subjectId)?.did === holderDid)) {
       throw new HolderBindingMismatchError(
         `The issuer returned a credential whose subject (${subjectIds.join(', ') || 'none'}) is not the holder DID '${holderDid}'`,

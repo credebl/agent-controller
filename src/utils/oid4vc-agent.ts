@@ -517,14 +517,24 @@ function mapW3cCredentialBinding(
     credentialSubject: rawSubject,
   }
 
+  if (payload.credentialStatus) {
+    credentialJson.credentialStatus = payload.credentialStatus
+  }
+
   if (isV2) {
     credentialJson.validFrom = payload.validFrom || payload.issuanceDate
     if (payload.validUntil || payload.expirationDate) {
       credentialJson.validUntil = payload.validUntil || payload.expirationDate
-      credentialJson.expirationDate = credentialJson.validUntil
     }
-    // Add issuanceDate for JWT signer compatibility
-    credentialJson.issuanceDate = credentialJson.validFrom
+    if (
+      credentialConfiguration.format === OpenId4VciCredentialFormatProfile.JwtVcJson ||
+      credentialConfiguration.format === OpenId4VciCredentialFormatProfile.JwtVcJsonLd
+    ) {
+      credentialJson.issuanceDate = credentialJson.validFrom
+      if (credentialJson.validUntil) {
+        credentialJson.expirationDate = credentialJson.validUntil
+      }
+    }
   } else {
     credentialJson.issuanceDate = payload.issuanceDate
     if (payload.expirationDate) {

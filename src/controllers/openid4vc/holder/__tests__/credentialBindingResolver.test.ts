@@ -54,6 +54,11 @@ jest.mock('@credo-ts/openid4vc', () => ({
     MsoMdoc: 'mso_mdoc',
   },
 }))
+jest.mock('../../../../vc-jsonld/vcdm2CredentialRecord', () => ({
+  Vcdm2CredentialRecord: class Vcdm2CredentialRecord {
+    public constructor(public firstCredential: { resolvedCredential: { credentialSubjectIds: string[] } }) {}
+  },
+}))
 
 const WALLET_DID = 'did:web:wallet.example.com'
 const WALLET_KEY = `${WALLET_DID}#key-1`
@@ -702,7 +707,10 @@ describe('assertW3cCredentialsBoundToHolderDid', () => {
   const HOLDER_DID = 'did:web:holder.example.com'
   const HOLDER_KEY = `${HOLDER_DID}#key-1`
   const { W3cCredentialRecord } = jest.requireMock('@credo-ts/core')
+  const { Vcdm2CredentialRecord } = jest.requireMock('../../../../vc-jsonld/vcdm2CredentialRecord')
   const w3cRecord = (...credentialSubjectIds: string[]) => new W3cCredentialRecord({ credentialSubjectIds })
+  const vcdm2Record = (...credentialSubjectIds: string[]) =>
+    new Vcdm2CredentialRecord({ resolvedCredential: { credentialSubjectIds } })
 
   it('accepts a subject that is the holder DID, bare or as a verification method url', () => {
     expect(() =>
@@ -720,6 +728,16 @@ describe('assertW3cCredentialsBoundToHolderDid', () => {
   it('rejects a credential without a subject id', () => {
     expect(() => assertW3cCredentialsBoundToHolderDid([w3cRecord()], HOLDER_KEY)).toThrow(
       /subject \(none\) is not the holder DID/,
+    )
+  })
+
+  it('accepts a VCDM 2.0 record bound to the holder DID', () => {
+    expect(() => assertW3cCredentialsBoundToHolderDid([vcdm2Record(HOLDER_DID)], HOLDER_KEY)).not.toThrow()
+  })
+
+  it('rejects a VCDM 2.0 record bound to another DID', () => {
+    expect(() => assertW3cCredentialsBoundToHolderDid([vcdm2Record('did:key:z6MkOther')], HOLDER_KEY)).toThrow(
+      HolderBindingMismatchError,
     )
   })
 

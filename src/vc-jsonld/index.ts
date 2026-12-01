@@ -1,4 +1,7 @@
 export * from './constants'
 export * from './contexts'
 export * from './signV2Credential'
+export * from './vcdm2CredentialRecord'
 export * from './verifyV2Credential'
+export * from './vcdm2Oid4vcIssuerService'
+export * from './vcdm2Oid4vciHolderService'

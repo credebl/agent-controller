@@ -1,6 +1,15 @@
-import { ClaimFormat, DcqlError, SdJwtVcRecord } from '@credo-ts/core'
+import {
+  ClaimFormat,
+  DcqlError,
+  SdJwtVcRecord,
+  W3cCredentialRepository,
+  W3cCredentialService,
+  W3cV2CredentialRepository,
+  W3cV2CredentialService,
+} from '@credo-ts/core'
 
 import { BadRequestError } from '../../../../errors/errors'
+import { CredentialType } from '../../types/holder.types'
 import {
   assertOfferAcceptsHolderDid,
   assertOfferAcceptsNewKeyBinding,
@@ -31,6 +40,9 @@ jest.mock('@credo-ts/core', () => ({
   W3cCredentialRecord: class {},
   W3cCredentialRepository: class {},
   W3cCredentialService: class {},
+  W3cV2CredentialRecord: class {},
+  W3cV2CredentialRepository: class {},
+  W3cV2CredentialService: class {},
   DcqlError: class DcqlError extends Error {},
   JsonTransformer: { toJSON: (record: object) => ({ ...record }) },
 }))
@@ -56,6 +68,24 @@ describe('HolderService pagination and search', () => {
       getTags: () => tags,
       ...extra,
     } as any
+  }
+
+  const createW3cAgentReq = (v1Records: any[] = [], v2Records: any[] = []) => {
+    const v1FindByQuery = jest.fn().mockResolvedValue(v1Records)
+    const v2FindByQuery = jest.fn().mockResolvedValue(v2Records)
+    const resolve = jest.fn((repository) => {
+      if (repository === W3cV2CredentialRepository) {
+        return { findByQuery: v2FindByQuery }
+      }
+      return { findByQuery: v1FindByQuery }
+    })
+    const agentReq: any = {
+      agent: {
+        context: {},
+        dependencyManager: { resolve },
+      },
+    }
+    return { agentReq, v1FindByQuery, v2FindByQuery }
   }
 
   describe('getSdJwtCredentials', () => {
@@ -151,14 +181,7 @@ describe('HolderService pagination and search', () => {
         createMockRecord({ types: ['BachelorDegree', 'Education'] }),
         createMockRecord({ types: ['ID'] }),
       ]
-      const findByQuery = jest.fn().mockResolvedValue(records)
-      const agentReq: any = {
-        agent: {
-          dependencyManager: {
-            resolve: jest.fn().mockReturnValue({ findByQuery }),
-          },
-        },
-      }
+      const { agentReq } = createW3cAgentReq(records)
 
       // `types` is a searchable tag for W3C credentials only
       const result: any = await holderService.getW3cCredentials(agentReq, { q: 'bachelor' })
@@ -264,36 +287,100 @@ describe('HolderService pagination and search', () => {
   })
 
   describe('getW3cCredentials', () => {
-    it('should use repository and build tag query with types', async () => {
-      const records: any[] = []
-      const findByQuery = jest.fn().mockResolvedValue(records)
-      const agentReq: any = {
-        agent: {
-          dependencyManager: {
-            resolve: jest.fn().mockReturnValue({ findByQuery }),
-          },
-        },
-      }
+    it('should query both V1 and V2 repositories and build tag query with types', async () => {
+      const { agentReq, v1FindByQuery, v2FindByQuery } = createW3cAgentReq()
 
       await holderService.getW3cCredentials(agentReq, { types: 'VerifiableCredential,UniversityDegreeCredential' })
-      expect(agentReq.agent.dependencyManager.resolve).toHaveBeenCalled()
-      expect(findByQuery).toHaveBeenCalled()
+      expect(v1FindByQuery).toHaveBeenCalledWith(
+        {},
+        {
+          types: ['VerifiableCredential', 'UniversityDegreeCredential'],
+        },
+      )
+      expect(v2FindByQuery).toHaveBeenCalledWith(
+        {},
+        {
+          types: ['VerifiableCredential', 'UniversityDegreeCredential'],
+        },
+      )
     })
 
-    it('should paginate w3c credentials', async () => {
-      const records = Array.from({ length: 3 }, () => createMockRecord({ credentialType: 'w3c-vc' }))
-      const findByQuery = jest.fn().mockResolvedValue(records)
+    it('should merge V1 and V2 records', async () => {
+      const v1Record = createMockRecord({ credentialType: 'w3c-vc' }, { type: 'W3cCredentialRecord' })
+      const v2Record = createMockRecord({ claimFormat: 'ldp_vc' }, { type: 'W3cV2CredentialRecord' })
+      const { agentReq } = createW3cAgentReq([v1Record], [v2Record])
+
+      const result = await holderService.getW3cCredentials(agentReq, {})
+      expect(result).toEqual([v1Record, v2Record])
+    })
+
+    it('should paginate merged w3c credentials', async () => {
+      const v1Records = Array.from({ length: 2 }, () => createMockRecord({ credentialType: 'w3c-vc' }))
+      const v2Records = Array.from({ length: 2 }, () => createMockRecord({ claimFormat: 'ldp_vc' }))
+      const { agentReq } = createW3cAgentReq(v1Records, v2Records)
+
+      const result: any = await holderService.getW3cCredentials(agentReq, { pageSize: 3 })
+      expect(result.data).toHaveLength(3)
+      expect(result.pagination.total).toBe(4)
+      expect(result.pagination.pageSize).toBe(3)
+    })
+
+    it('should include V2 tags in paginated listing', async () => {
+      const v2Record = createMockRecord(
+        { claimFormat: 'ldp_vc', types: ['VerifiableCredential'] },
+        { type: 'W3cV2CredentialRecord' },
+      )
+      const { agentReq } = createW3cAgentReq([], [v2Record])
+
+      const result: any = await holderService.getW3cCredentials(agentReq, { page: 1, pageSize: 10 })
+      expect(result.data).toHaveLength(1)
+      expect(result.data[0].type).toBe('W3cV2CredentialRecord')
+      expect(result.data[0].tags).toEqual({ claimFormat: 'ldp_vc', types: ['VerifiableCredential'] })
+    })
+
+    it('should search V2 credential instances', async () => {
+      const v2Record = createMockRecord(
+        {},
+        {
+          credentialInstances: [
+            { credential: JSON.stringify({ credentialSubject: { degree: 'Bachelor of Science' } }) },
+          ],
+        },
+      )
+      const { agentReq } = createW3cAgentReq([], [v2Record])
+
+      const result: any = await holderService.getW3cCredentials(agentReq, { q: 'bachelor' })
+      expect(result.data).toHaveLength(1)
+    })
+  })
+
+  describe('deleteCredential', () => {
+    it('should fall back to the V2 service when the V1 record is not found', async () => {
+      const removeV1Record = jest.fn().mockRejectedValue(new Error('not found'))
+      const removeV2Record = jest.fn().mockResolvedValue(undefined)
+      const resolve = jest.fn((service) => {
+        if (service === W3cV2CredentialService) {
+          return { removeCredentialRecord: removeV2Record }
+        }
+        if (service === W3cCredentialService) {
+          return { removeCredentialRecord: removeV1Record }
+        }
+        throw new Error('unexpected service')
+      })
       const agentReq: any = {
         agent: {
-          dependencyManager: {
-            resolve: jest.fn().mockReturnValue({ findByQuery }),
-          },
+          context: {},
+          dependencyManager: { resolve },
         },
       }
 
-      const result: any = await holderService.getW3cCredentials(agentReq, { pageSize: 10 })
-      expect(result.data).toHaveLength(3)
-      expect(result.pagination.pageSize).toBe(10)
+      await holderService.deleteCredential(agentReq, {
+        credentialId: 'v2-credential-id',
+        credentialType: CredentialType.W3C_VC,
+      })
+
+      expect(removeV1Record).toHaveBeenCalledWith({}, 'v2-credential-id')
+      expect(removeV2Record).toHaveBeenCalledWith({}, 'v2-credential-id')
     })
   })
 })

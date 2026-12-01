@@ -29,9 +29,10 @@ import {
   W3cCredentialRecord,
   W3cCredentialRepository,
   W3cCredentialService,
+  W3cV2CredentialRecord,
+  W3cV2CredentialRepository,
+  W3cV2CredentialService,
   JsonTransformer,
-  // W3cV2CredentialRecord,
-  // W3cV2CredentialService,
 } from '@credo-ts/core'
 import {
   OpenId4VciAuthorizationFlow,
@@ -99,12 +100,16 @@ export class HolderService {
 
   public async getW3cCredentials(agentReq: Req, query: CredentialListQuery = {}) {
     const w3cCredentialRepository = agentReq.agent.dependencyManager.resolve(W3cCredentialRepository)
+    const w3cV2CredentialRepository = agentReq.agent.dependencyManager.resolve(W3cV2CredentialRepository)
     const tagQuery = this.buildTagQuery({
       credentialType: query.credentialType,
       types: query.types,
     })
-    const records = await w3cCredentialRepository.findByQuery(agentReq.agent.context, tagQuery)
-    return this.paginateRecords(records, query, [
+    const [records, v2Records] = await Promise.all([
+      w3cCredentialRepository.findByQuery(agentReq.agent.context, tagQuery),
+      w3cV2CredentialRepository.findByQuery(agentReq.agent.context, tagQuery),
+    ])
+    return this.paginateRecords([...records, ...v2Records], query, [
       'credentialType',
       'types',
       'name',
@@ -192,10 +197,22 @@ export class HolderService {
       }
     }
 
-    if (recordAny.credential && typeof recordAny.credential === 'object') {
+    const credentialCandidates = [recordAny.credential]
+    if (Array.isArray(recordAny.credentialInstances)) {
+      for (const instance of recordAny.credentialInstances) {
+        credentialCandidates.push(instance?.credential)
+      }
+    }
+
+    for (const candidate of credentialCandidates) {
+      if (candidate === undefined || candidate === null) continue
       try {
-        const credStr = JSON.stringify(recordAny.credential).toLowerCase()
-        if (credStr.includes(needle)) return true
+        const candidateStr = typeof candidate === 'string' ? candidate : JSON.stringify(candidate)
+        if (candidateStr.toLowerCase().includes(needle)) return true
+        if (typeof candidate === 'string') {
+          const parsed = JSON.parse(candidate)
+          if (JSON.stringify(parsed).toLowerCase().includes(needle)) return true
+        }
       } catch {
         // ignore
       }
@@ -493,17 +510,15 @@ export class HolderService {
           })
         }
 
-        /*
-        W3C V2.0 Support
         if (
-          credentialRecord instanceof W3cV2CredentialRecord ||
-          (credentialRecord as any).type === 'W3cV2CredentialRecord'
+          (typeof W3cV2CredentialRecord === 'function' && credentialRecord instanceof W3cV2CredentialRecord) ||
+          credentialRecord?.constructor?.name === 'W3cV2CredentialRecord' ||
+          (credentialRecord as any)?.type === 'W3cV2CredentialRecord'
         ) {
           return await agentReq.agent.w3cV2Credentials.store({
             record: credentialRecord as W3cV2CredentialRecord,
           })
         }
-        */
 
         if (credentialRecord instanceof MdocRecord) {
           return await agentReq.agent.mdoc.store({ record: credentialRecord })
@@ -795,16 +810,12 @@ export class HolderService {
   public async deleteCredential(agentReq: Req, { credentialId, credentialType }: DeleteCredentialBody) {
     if (credentialType === CredentialType.W3C_VC) {
       const w3cCredentialService = await agentReq.agent.dependencyManager.resolve(W3cCredentialService)
-      // const w3cV2CredentialService = await agentReq.agent.dependencyManager.resolve(W3cV2CredentialService)
 
       try {
         return await w3cCredentialService.removeCredentialRecord(agentReq.agent.context, credentialId)
-      } catch (error) {
-        /* 
-        // W3C V2.0 Support
+      } catch {
+        const w3cV2CredentialService = await agentReq.agent.dependencyManager.resolve(W3cV2CredentialService)
         return await w3cV2CredentialService.removeCredentialRecord(agentReq.agent.context, credentialId)
-        */
-        throw error
       }
     } else if (credentialType === CredentialType.SD_JWT) {
       const sdJwtRecord = await agentReq.agent.sdJwtVc.getById(credentialId)
