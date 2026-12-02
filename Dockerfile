@@ -10,11 +10,26 @@ COPY package.json yarn.lock ./
 COPY . .
 
 # Install yarn (not bundled with node:26)
-RUN npm install -g yarn@1.22.22
+RUN npm install -g --ignore-scripts yarn@1.22.22
 
 # Install dependencies
 RUN rm -rf node_modules
-RUN yarn install --frozen-lockfile --network-timeout 600000
+# Install scripts are skipped so a dependency cannot run code at install time; the
+# repository's own patches are then applied explicitly (the postinstall hook).
+RUN yarn install --frozen-lockfile --ignore-scripts --network-timeout 600000
+RUN yarn patch-package
+
+# Run the install step of only the packages that need one: the native libraries of
+# Askar, AnonCreds and Indy VDR are downloaded there, and koffi, cbor-extract and
+# keccak fetch or build their native bindings. Telemetry and download-only scripts
+# of other packages stay skipped.
+RUN npm rebuild \
+    @openwallet-foundation/askar-nodejs \
+    @hyperledger/anoncreds-nodejs \
+    @hyperledger/indy-vdr-nodejs \
+    koffi \
+    cbor-extract \
+    keccak
 
 RUN yarn global add patch-package@8.0.1
 
