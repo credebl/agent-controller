@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.3.4
+
+### Patch Changes
+
+- [#525](https://github.com/credebl/agent-controller/pull/525) [`9f8ba95`](https://github.com/credebl/agent-controller/commit/9f8ba95c0f380ab12f075874d52295a2f65d64c7) Thanks [@ajile-in](https://github.com/ajile-in)! - Fix VCDM 1.1 JSON-LD (`ldp_vc`) credentials losing their `credentialStatus` entry: revocable OID4VCI offers now embed the `BitstringStatusListEntry` in the issued credential, and `/agent/credential/sign` keeps its `statusPurpose`, `statusListIndex` and `statusListCredential` fields so revocation can be checked.
+
+- [#524](https://github.com/credebl/agent-controller/pull/524) [`684f509`](https://github.com/credebl/agent-controller/commit/684f50937fa1bab3c0db199dd998296469c87e8e) Thanks [@ajile-in](https://github.com/ajile-in)! - Fix W3C JSON-LD (`ldp_vc`) credential signing failing with "Dereferencing a URL did not result in a valid JSON-LD object" when a remote context must be fetched. The `undici` resolution (6.x) was incompatible with the undici bundled in Node 26's built-in `fetch`; it is now aligned to 8.x.
+
+- [#527](https://github.com/credebl/agent-controller/pull/527) [`e8c1a74`](https://github.com/credebl/agent-controller/commit/e8c1a741000873db8e2b313ede48a81792b170bf) Thanks [@ajile-in](https://github.com/ajile-in)! - Let the holder receive VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` credentials: they are verified with the Data Integrity verifier and kept in a generic record, since Credo's holder only parses VCDM 1.1 JSON-LD credentials. They show up in `GET /openid4vc/holder/w3c-vcs` and can be removed with `DELETE /openid4vc/holder/credential`. Presenting them over OpenID4VP is not supported yet.
+
+- [#526](https://github.com/credebl/agent-controller/pull/526) [`356eabd`](https://github.com/credebl/agent-controller/commit/356eabdcac1d2ad06b39009ad2a51a79583b3fab) Thanks [@ajile-in](https://github.com/ajile-in)! - Fix VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` OID4VCI issuance failing with "context must be an array of strings or objects, where the first item is the verifiable credential context URL": the issuer now signs these credentials with the Data Integrity signer instead of Credo's VCDM 1.1-only `W3cCredentialService`.
+
+- [#528](https://github.com/credebl/agent-controller/pull/528) [`b56abb3`](https://github.com/credebl/agent-controller/commit/b56abb358a1dd3aea65a04c998a95815d90f5dd9) Thanks [@ajile-in](https://github.com/ajile-in)! - Support OpenID4VP presentation of VCDM 2.0 `ldp_vc` credentials over DCQL: the holder matches stored VCDM 2.0 credentials and presents them in a signed VCDM 2.0 `ldp_vp`, and the verifier verifies such presentations. Credo's DCQL and verifier code only handle VCDM 1.1 JSON-LD credentials, so those steps are wrapped.
+
+- [#521](https://github.com/credebl/agent-controller/pull/521) [`652607a`](https://github.com/credebl/agent-controller/commit/652607a28ecbe328c71e305aa8ab63365e77ff73) Thanks [@ajile-in](https://github.com/ajile-in)! - Fix startup with `OTEL_ENABLED=true`: the log processor was set up with the OpenTelemetry sdk-logs API from before 0.200 (`addLogRecordProcessor`, and an exporter passed directly to `BatchLogRecordProcessor`), so the agent crashed on start. The processor is now passed to the `LoggerProvider` constructor as `{ exporter }`.
+
+- [#512](https://github.com/credebl/agent-controller/pull/512) [`6de2a3d`](https://github.com/credebl/agent-controller/commit/6de2a3dc932747fe49461ef412736575be103ab1) Thanks [@ajile-in](https://github.com/ajile-in)! - Add holder-controlled OID4VC credential binding to the request-credential endpoint: fresh-key and existing-DID modes with DID method, proof algorithm, and policy selection, validated before token redemption. Fix fresh-key KMS selection so RSA/P-521 and OpenBao keys no longer force the Askar backend.
+
+- [#521](https://github.com/credebl/agent-controller/pull/521) [`c9bac06`](https://github.com/credebl/agent-controller/commit/c9bac06053173e74baf71ce39f68c8c20f25b32b) Thanks [@ajile-in](https://github.com/ajile-in)! - Use Bun (1.4.5) as the package manager and for CI, replacing Yarn, with `bun.lock` as the only lockfile. The Docker image is built with Bun but still runs on Node.js, and is about 59% smaller (2.02 GB to 820 MB) because it now ships production dependencies only. Controllers import from `@tsoa/runtime` instead of `tsoa`; the generated API routes and Swagger spec are unchanged.
+
 ## [2.3.3](https://github.com/credebl/agent-controller/compare/v2.3.2...v2.3.3) (2026-11-23)
 
 Paired with CREDEBL platform `v2.3.0`.
