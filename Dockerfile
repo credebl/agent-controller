@@ -4,15 +4,20 @@ FROM node:26.13.1 AS builder
 
 WORKDIR /app
 
-# Bun is only a package manager here; the version matches packageManager in package.json and CI
-RUN npm install -g bun@1.4.5
+# Bun is only a package manager here; the version matches packageManager in package.json and CI.
+# Copied from the official image so no npm install script runs to fetch the binary.
+COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
 
 # Install dependencies first so this layer is cached until the manifests change.
-# Lifecycle scripts run for the packages in trustedDependencies (native askar, indy-vdr, anoncreds
-# downloads) and for the root postinstall (patch-package), so copy patches/ before installing.
+# Dependency lifecycle scripts are skipped (--ignore-scripts); the patches and the three native
+# library downloads (askar, indy-vdr, anoncreds) are then run explicitly.
 COPY package.json bun.lock ./
 COPY patches ./patches
-RUN bun install --frozen-lockfile
+RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun run patch-package
+RUN node node_modules/@openwallet-foundation/askar-nodejs/scripts/install.js \
+ && node node_modules/@hyperledger/indy-vdr-nodejs/scripts/install.js \
+ && node node_modules/@hyperledger/anoncreds-nodejs/scripts/install.js
 
 # Build the application
 COPY . .
@@ -25,11 +30,15 @@ FROM node:26.13.1 AS prod-deps
 
 WORKDIR /app
 
-RUN npm install -g bun@1.4.5
+COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
 
 COPY package.json bun.lock ./
 COPY patches ./patches
-RUN bun install --frozen-lockfile --production
+RUN bun install --frozen-lockfile --production --ignore-scripts
+RUN bun run patch-package
+RUN node node_modules/@openwallet-foundation/askar-nodejs/scripts/install.js \
+ && node node_modules/@hyperledger/indy-vdr-nodejs/scripts/install.js \
+ && node node_modules/@hyperledger/anoncreds-nodejs/scripts/install.js
 
 # Stage 3: Production stage
 FROM node:26.13.1-slim
