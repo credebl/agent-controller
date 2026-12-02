@@ -12,7 +12,7 @@ They are local-only by design:
 
 ## Prerequisites
 
-- Node 20+ and Yarn, Docker, and a Postgres reachable at `localhost:5432` (`postgres` / `postgres`).
+- Node 20+, Bun 1.4.5, Docker, and a Postgres reachable at `localhost:5432` (`postgres` / `postgres`).
 - No other agent listening on the ports below.
 - Run `bun run build` after changing `src/`, because the agents start from `build/`.
 

@@ -53,7 +53,8 @@ RUN apt-get update && apt-get upgrade -y && \
 WORKDIR /app
 
 # Create non-root user for security
-RUN groupadd -r appuser && useradd -r -g appuser appuser
+# /app itself must belong to appuser: the server writes config.json to its working directory at startup
+RUN groupadd -r appuser && useradd -r -g appuser appuser && chown appuser:appuser /app
 
 # Copy built files and node_modules from the builder stage
 COPY --from=builder --chown=appuser:appuser /app/build ./build
