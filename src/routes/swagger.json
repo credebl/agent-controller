@@ -2566,6 +2566,9 @@
 			"W3cCredentialRecord": {
 				"$ref": "#/components/schemas/Record_string.unknown_"
 			},
+			"GenericRecord": {
+				"$ref": "#/components/schemas/Record_string.unknown_"
+			},
 			"ResolveCredentialOfferBody": {
 				"properties": {
 					"credentialOfferUri": {
@@ -8163,7 +8166,14 @@
 										},
 										{
 											"items": {
-												"$ref": "#/components/schemas/W3cCredentialRecord"
+												"anyOf": [
+													{
+														"$ref": "#/components/schemas/W3cCredentialRecord"
+													},
+													{
+														"$ref": "#/components/schemas/GenericRecord"
+													}
+												]
 											},
 											"type": "array"
 										}
