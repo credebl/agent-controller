@@ -6,15 +6,15 @@ Transit public key, and signatures are produced by the agent through OpenBao.
 
 They are local-only by design:
 
-- `jest.config.base.ts` adds `e2e/` to `testPathIgnorePatterns`, so the default `yarn test` (and therefore CI) never
+- `jest.config.base.ts` adds `e2e/` to `testPathIgnorePatterns`, so the default `bun run test` (and therefore CI) never
   discovers them.
-- The suite also skips itself unless `OPENBAO_INTEGRATION=1` is set. The `yarn test:integration` script sets it.
+- The suite also skips itself unless `OPENBAO_INTEGRATION=1` is set. The `bun run test:integration` script sets it.
 
 ## Prerequisites
 
 - Node 20+ and Yarn, Docker, and a Postgres reachable at `localhost:5432` (`postgres` / `postgres`).
 - No other agent listening on the ports below.
-- Run `yarn build` after changing `src/`, because the agents start from `build/`.
+- Run `bun run build` after changing `src/`, because the agents start from `build/`.
 
 ## Start the stack
 
@@ -27,7 +27,7 @@ docker exec -e BAO_ADDR=http://127.0.0.1:8200 -e BAO_TOKEN=root-dev-token \
   openbao-did-web-integration bao secrets enable transit
 
 # 2. Build the agent and export the OpenBao/API-key environment
-yarn build
+bun run build
 set -a; . e2e/openbao-did-web/fixtures/agent.env.example; set +a
 
 # 3. Start the dedicated agent (admin :4101, DIDComm :4102)
@@ -41,7 +41,7 @@ Wait until `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4101/docs` a
 return a status (a `301` is expected), then run:
 
 ```bash
-yarn test:integration
+bun run test:integration
 ```
 
 Tear down with `kill %1 %2` and `docker rm -f openbao-did-web-integration`.
@@ -50,14 +50,14 @@ Tear down with `kill %1 %2` and `docker rm -f openbao-did-web-integration`.
 
 The suite reads these variables (defaults match the fixtures above):
 
-| Variable                            | Default                        | Purpose                                     |
-| ----------------------------------- | ------------------------------ | ------------------------------------------- |
-| `OPENBAO_INTEGRATION`               | unset                          | Must be `1`; set by `yarn test:integration` |
-| `OPENBAO_INTEGRATION_DEDICATED_URL` | `http://127.0.0.1:4101`        | Dedicated-mode agent admin URL              |
-| `OPENBAO_INTEGRATION_TENANT_URL`    | `http://127.0.0.1:4201`        | Multi-tenant agent admin URL                |
-| `OPENBAO_INTEGRATION_OPENBAO_URL`   | `http://127.0.0.1:8201`        | OpenBao address                             |
-| `OPENBAO_INTEGRATION_OPENBAO_TOKEN` | `root-dev-token`               | OpenBao token used to inspect Transit       |
-| `OPENBAO_INTEGRATION_API_KEY`       | `local-integration-api-key-16` | Agent API key used to get a JWT             |
+| Variable                            | Default                        | Purpose                                        |
+| ----------------------------------- | ------------------------------ | ---------------------------------------------- |
+| `OPENBAO_INTEGRATION`               | unset                          | Must be `1`; set by `bun run test:integration` |
+| `OPENBAO_INTEGRATION_DEDICATED_URL` | `http://127.0.0.1:4101`        | Dedicated-mode agent admin URL                 |
+| `OPENBAO_INTEGRATION_TENANT_URL`    | `http://127.0.0.1:4201`        | Multi-tenant agent admin URL                   |
+| `OPENBAO_INTEGRATION_OPENBAO_URL`   | `http://127.0.0.1:8201`        | OpenBao address                                |
+| `OPENBAO_INTEGRATION_OPENBAO_TOKEN` | `root-dev-token`               | OpenBao token used to inspect Transit          |
+| `OPENBAO_INTEGRATION_API_KEY`       | `local-integration-api-key-16` | Agent API key used to get a JWT                |
 
 Both agents must run with `OPENBAO_DID_WEB_ENABLED=true`. The `did:key` check additionally needs
 `OPENBAO_DID_KEY_ENABLED=true` (both are set in `fixtures/agent.env.example`). The fixture also raises

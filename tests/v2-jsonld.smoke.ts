@@ -5,7 +5,7 @@
  * setup runs with ts-jest in CJS mode, which cannot load Credo. This smoke test is
  * therefore executed directly with Node 22's native `require(esm)` support via ts-node:
  *
- *   yarn test:vc-jsonld
+ *   bun run test:vc-jsonld
  *
  * It validates that a VCDM 2.0 `ldp_vc` credential can be signed and verified using
  * Credo's low-level Data Integrity primitives (see `src/vc-jsonld`).
