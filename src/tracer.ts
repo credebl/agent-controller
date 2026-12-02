@@ -43,12 +43,13 @@ const logExporter = new OTLPLogExporter({
   },
 })
 
-const logProvider = new LoggerProvider({ resource })
 // Only add the BatchLogRecordProcessor when OTEL is enabled — otherwise it
 // tries to connect to localhost:4318 on every flush even if SDK never started.
-if (otelEnabled) {
-  logProvider.addLogRecordProcessor(new BatchLogRecordProcessor(logExporter))
-}
+// Processors are passed to the constructor: LoggerProvider.addLogRecordProcessor was removed in sdk-logs 0.2xx.
+const logProvider = new LoggerProvider({
+  resource,
+  processors: otelEnabled ? [new BatchLogRecordProcessor({ exporter: logExporter })] : [],
+})
 export const otelLogger: Logger = logProvider.getLogger('credo-controller-logger')
 export const otelLoggerProviderInstance = logProvider
 
