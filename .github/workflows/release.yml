@@ -35,8 +35,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
+      # Stay on changesets/action v1: v2 needs Changesets CLI v3 and fails with CLI v2
+      # ("Changesets CLI v2 is not supported"). Move both to v2/v3 together.
       - name: Create or update the Version Packages pull request
-        uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
           version: bun run version-packages
           title: 'chore: version packages'
