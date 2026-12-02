@@ -26,9 +26,9 @@ import {
 import { OpenId4VciCredentialFormatProfile } from '@credo-ts/openid4vc'
 import { container } from 'tsyringe'
 
-import { installOpenId4VciV2LdpSigning } from '../vc-jsonld/oid4vciV2Signing'
 import { getStoredX509Chain } from '../controllers/x509/didX509.utils'
 import { SignerMethod } from '../enums/enum'
+import { installOpenId4VciV2LdpSigning } from '../vc-jsonld/oid4vciV2Signing'
 
 import { validateAuthConfig } from './auth'
 import { checkX509Certificates, processIsoImages } from './helpers'
