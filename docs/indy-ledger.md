@@ -87,7 +87,7 @@ AFJ_REST_INDY_ENABLED=false ./bin/afj-rest.js start --config cliConfig.json
 
 ## Tests
 
-- `yarn test` covers the module selection, the placeholder registry and the 501 answers.
-- `yarn test:no-indy` builds the controller, starts it with `indyLedger: []`, no `BCOVRIN_TEST_GENESIS` and a
+- `bun run test` covers the module selection, the placeholder registry and the 501 answers.
+- `bun run test:no-indy` builds the controller, starts it with `indyLedger: []`, no `BCOVRIN_TEST_GENESIS` and a
   throw-away SQLite wallet, and checks over HTTP that it issues an admin token, creates a tenant and a `did:web`, and
   answers 501 on the Indy routes.

@@ -2,7 +2,7 @@ name: Changeset check
 
 # Tells contributors when a pull request lacks a changeset. Documentation, CI and
 # test-only pull requests pass without one, and an empty changeset
-# (`yarn changeset --empty`) is an explicit "no release note needed".
+# (`bun run changeset --empty`) is an explicit "no release note needed".
 on:
   pull_request:
     branches: [main]

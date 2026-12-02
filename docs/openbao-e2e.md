@@ -11,8 +11,8 @@ rotation prohibitions are in the plugin's
 ## Live integration suite (local only)
 
 [`e2e/openbao-did-web`](../e2e/openbao-did-web/README.md) contains a real agent + real OpenBao integration suite for
-the did:web/did:key encrypted key-import path. It is excluded from `yarn test` and CI (`testPathIgnorePatterns` in
-`jest.config.base.ts`) and only runs through `yarn test:integration` with `OPENBAO_INTEGRATION=1`. Start the stack as
+the did:web/did:key encrypted key-import path. It is excluded from `bun run test` and CI (`testPathIgnorePatterns` in
+`jest.config.base.ts`) and only runs through `bun run test:integration` with `OPENBAO_INTEGRATION=1`. Start the stack as
 described in its README; the mocked regression coverage stays in
 `src/controllers/did/__tests__/writeDidWeb.test.ts`.
 

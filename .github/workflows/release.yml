@@ -26,15 +26,19 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 20
-          cache: 'yarn'
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
 
       - name: Install dependencies
-        run: yarn install --frozen-lockfile --ignore-scripts
+        run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Create or update the Version Packages pull request
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
-          version: yarn version-packages
+          version: bun run version-packages
           title: 'chore: version packages'
           # Push through the GitHub API so the commit is signed by GitHub; main requires signed commits and the
           # default git-cli mode would leave the Version Packages pull request unmergeable.

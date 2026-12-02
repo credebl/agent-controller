@@ -64,7 +64,7 @@ cd agent-controller
 #### Prerequisites
 
 - Node.js version **20 (LTS)** (tested and recommended)
-- Yarn package manager
+- [Bun](https://bun.sh) **1.4.5** as the package manager (`bun.lock` is the only lockfile). Bun is not the runtime: the app, jest and the Docker image still run on Node.js
 
 > **Note**: Node.js 20 (LTS) is used in CI and is the recommended version. The Docker image builds and runs on Node.js 22, so newer LTS versions should also work, but thorough testing is recommended before using them.
 
@@ -73,18 +73,18 @@ cd agent-controller
 1. **Install dependencies:**
 
    ```sh
-   yarn install
+   bun install
    ```
 
 2. **Build the project:**
 
    ```sh
-   yarn build
+   bun run build
    ```
 
 3. **Start development server:**
    ```sh
-   yarn dev
+   bun run dev
    ```
 
 The application will start in development mode with hot reloading enabled.
@@ -202,7 +202,7 @@ The repository includes an agent environment sample file. For a quick start:
 
 2. **Run using the binary directly:**
    ```sh
-   yarn build
+   bun run build
    ./bin/afj-rest.js --config ./samples/cliConfig.json
    ```
 
@@ -320,12 +320,12 @@ Release notes are collected with [Changesets](https://github.com/changesets/chan
 
 ### When to add a changeset
 
-Add one to every pull request that changes behaviour a user of the API or a deployer can notice: features, fixes, API changes, configuration changes, and dependency updates that matter at runtime. Pull requests that only touch documentation, samples, CI or tests pass the **Changeset check** without one. A change that is neither and still needs no release note (a pure refactor, for example) takes an empty changeset: `yarn changeset --empty`.
+Add one to every pull request that changes behaviour a user of the API or a deployer can notice: features, fixes, API changes, configuration changes, and dependency updates that matter at runtime. Pull requests that only touch documentation, samples, CI or tests pass the **Changeset check** without one. A change that is neither and still needs no release note (a pure refactor, for example) takes an empty changeset: `bun run changeset --empty`.
 
 ### How to add a changeset
 
 ```bash
-yarn changeset
+bun run changeset
 ```
 
 The prompt asks for the bump type and a summary. Write the summary for the people reading the release notes: what changed and what a user or deployer has to do about it. Commit the generated `.changeset/*.md` file with your pull request.

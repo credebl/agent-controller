@@ -58,9 +58,9 @@ OID4VC verification-session responses include an aggregated `revocation` summary
 
 The following scripts are available:
 
-- `yarn test:vc-jsonld` — VCDM 2.0 / `ldp_vc` signing and verification smoke checks.
-- `yarn test:v1-status-roundtrip` — SD-JWT / VCDM 1.1 status-list round trip. This script fetches the legacy `https://w3id.org/vc/status-list/2021/v1` context, so it requires network access.
-- `yarn test:bitstring-status-list` — integration check against a running status-list server. Set `STATUS_LIST_SERVER_URL` and `STATUS_LIST_API_KEY` first.
+- `bun run test:vc-jsonld` — VCDM 2.0 / `ldp_vc` signing and verification smoke checks.
+- `bun run test:v1-status-roundtrip` — SD-JWT / VCDM 1.1 status-list round trip. This script fetches the legacy `https://w3id.org/vc/status-list/2021/v1` context, so it requires network access.
+- `bun run test:bitstring-status-list` — integration check against a running status-list server. Set `STATUS_LIST_SERVER_URL` and `STATUS_LIST_API_KEY` first.
 
 ## Limitations
 
