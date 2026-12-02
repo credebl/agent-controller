@@ -28,8 +28,19 @@ jest.mock('@credo-ts/core', () => {
   class W3cCredentialRecord {
     public constructor(public firstCredential: { credentialSubjectIds: string[] }) {}
   }
+  class GenericRecord {
+    public constructor(
+      public content: any,
+      public tags: Record<string, unknown>,
+    ) {}
+    public getTags() {
+      return this.tags
+    }
+  }
   return {
     W3cCredentialRecord,
+    GenericRecord,
+    asArray: (value: unknown) => (value === undefined ? [] : Array.isArray(value) ? value : [value]),
     tryParseDid: (didUrl: string) => (didUrl.startsWith('did:') ? parseDid(didUrl) : undefined),
     DidsApi: 'DidsApi',
     Kms: {
@@ -721,6 +732,44 @@ describe('assertW3cCredentialsBoundToHolderDid', () => {
     expect(() => assertW3cCredentialsBoundToHolderDid([w3cRecord()], HOLDER_KEY)).toThrow(
       /subject \(none\) is not the holder DID/,
     )
+  })
+
+  describe('VCDM 2.0 ldp_vc generic records', () => {
+    const { GenericRecord } = jest.requireMock('@credo-ts/core')
+    const v2 = (subjectId?: string) =>
+      new GenericRecord(
+        { credentials: [{ credentialSubject: subjectId ? { id: subjectId } : {} }] },
+        { ldpVcV2: 'true' },
+      )
+
+    it('accepts a credential whose subject is the holder DID', () => {
+      expect(() => assertW3cCredentialsBoundToHolderDid([v2(HOLDER_KEY)], HOLDER_KEY)).not.toThrow()
+    })
+
+    it('rejects a credential for another subject', () => {
+      expect(() => assertW3cCredentialsBoundToHolderDid([v2('did:key:z6MkOther#z6MkOther')], HOLDER_KEY)).toThrow(
+        HolderBindingMismatchError,
+      )
+    })
+
+    it('rejects the record when any of its credentials is bound to another subject', () => {
+      const record = new GenericRecord(
+        {
+          credentials: [
+            { credentialSubject: { id: HOLDER_KEY } },
+            { credentialSubject: { id: 'did:key:z6MkOther#z6MkOther' } },
+          ],
+        },
+        { ldpVcV2: 'true' },
+      )
+      expect(() => assertW3cCredentialsBoundToHolderDid([record], HOLDER_KEY)).toThrow(HolderBindingMismatchError)
+    })
+
+    it('ignores generic records that are not VCDM 2.0 credentials', () => {
+      expect(() =>
+        assertW3cCredentialsBoundToHolderDid([new GenericRecord({}, { other: 'true' })], HOLDER_KEY),
+      ).not.toThrow()
+    })
   })
 
   it('ignores records that are not W3C credentials', () => {

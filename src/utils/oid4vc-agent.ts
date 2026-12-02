@@ -28,6 +28,8 @@ import { container } from 'tsyringe'
 
 import { getStoredX509Chain } from '../controllers/x509/didX509.utils'
 import { SignerMethod } from '../enums/enum'
+import { installOpenId4VciV2LdpSigning } from '../vc-jsonld/oid4vciV2Signing'
+import { installOpenId4VpV2Ldp } from '../vc-jsonld/oid4vpV2'
 
 import { validateAuthConfig } from './auth'
 import { checkX509Certificates, processIsoImages } from './helpers'
@@ -446,6 +448,9 @@ async function getDidX509Certificates(agentContext: AgentContext, did: string): 
     )
 }
 
+installOpenId4VciV2LdpSigning()
+installOpenId4VpV2Ldp()
+
 function handleW3cCredentialFormat(
   credentialConfiguration: any,
   credential: any,
@@ -515,6 +520,11 @@ function mapW3cCredentialBinding(
     type: payload.type,
     issuer: finalIssuer,
     credentialSubject: rawSubject,
+  }
+
+  // Revocable offers inject a credentialStatus (e.g. a BitstringStatusListEntry) into the payload
+  if (payload.credentialStatus) {
+    credentialJson.credentialStatus = payload.credentialStatus
   }
 
   if (isV2) {

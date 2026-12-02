@@ -5,6 +5,7 @@ import {
   DidJwk,
   DidKey,
   DidsApi,
+  GenericRecord,
   type JwkDidCreateOptions,
   type KeyDidCreateOptions,
   Kms,
@@ -23,6 +24,7 @@ import {
 
 import { BadRequestError, UnprocessableEntityError } from '../../../errors/errors'
 import { selectKmsBackendForCreate } from '../../../utils/kms/backend'
+import { LDP_VC_V2_RECORD_TAG, getVcdm2SubjectIds } from '../../../vc-jsonld/ldpV2Record'
 
 import {
   type BackendAvailability,
@@ -72,13 +74,22 @@ export class HolderBindingMismatchError extends UnprocessableEntityError {}
 export function assertW3cCredentialsBoundToHolderDid(records: unknown[], holderDidUrl: string) {
   const holderDid = parseDid(holderDidUrl).did
   for (const record of records) {
-    if (!(record instanceof W3cCredentialRecord)) continue
+    let subjectIdsPerCredential: string[][]
+    if (record instanceof W3cCredentialRecord) {
+      subjectIdsPerCredential = [record.firstCredential.credentialSubjectIds]
+    } else if (record instanceof GenericRecord && record.getTags()[LDP_VC_V2_RECORD_TAG] === 'true') {
+      // Every credential in the response is stored, so each one must be bound to the holder
+      subjectIdsPerCredential = getVcdm2SubjectIds(record.content.credentials)
+    } else {
+      continue
+    }
 
-    const subjectIds = record.firstCredential.credentialSubjectIds
-    if (!subjectIds.some((subjectId) => tryParseDid(subjectId)?.did === holderDid)) {
-      throw new HolderBindingMismatchError(
-        `The issuer returned a credential whose subject (${subjectIds.join(', ') || 'none'}) is not the holder DID '${holderDid}'`,
-      )
+    for (const subjectIds of subjectIdsPerCredential) {
+      if (!subjectIds.some((subjectId) => tryParseDid(subjectId)?.did === holderDid)) {
+        throw new HolderBindingMismatchError(
+          `The issuer returned a credential whose subject (${subjectIds.join(', ') || 'none'}) is not the holder DID '${holderDid}'`,
+        )
+      }
     }
   }
 }

@@ -23,6 +23,7 @@ import type { Request as Req } from 'express'
 
 import {
   DcqlError,
+  GenericRecord,
   Mdoc,
   SdJwtVcRecord,
   MdocRecord,
@@ -41,6 +42,8 @@ import {
 
 import { StatusException } from '../../../errors/StatusException'
 import { BadRequestError } from '../../../errors/errors'
+import { LDP_VC_V2_RECORD_TAG } from '../../../vc-jsonld/ldpV2Record'
+import { installOpenId4VciV2LdpHolder } from '../../../vc-jsonld/oid4vciV2Holder'
 import { CredentialType } from '../types/holder.types'
 
 import { normalizeCredentialBinding } from './credentialBindingOptions'
@@ -58,6 +61,8 @@ import {
   restrictDcqlQueryResultToSelection,
 } from './proofRequestSelection'
 type FilterValue = string | string[] | undefined
+
+installOpenId4VciV2LdpHolder()
 
 class NotificationTimeoutError extends Error {}
 
@@ -103,7 +108,10 @@ export class HolderService {
       credentialType: query.credentialType,
       types: query.types,
     })
-    const records = await w3cCredentialRepository.findByQuery(agentReq.agent.context, tagQuery)
+    const w3cRecords = await w3cCredentialRepository.findByQuery(agentReq.agent.context, tagQuery)
+    // VCDM 2.0 ldp_vc credentials are kept in generic records (Credo has no record type for their proofs)
+    const v2Records = await agentReq.agent.genericRecords.findAllByQuery({ [LDP_VC_V2_RECORD_TAG]: 'true' })
+    const records = [...w3cRecords, ...this.filterV2LdpRecords(v2Records, query)]
     return this.paginateRecords(records, query, [
       'credentialType',
       'types',
@@ -113,6 +121,18 @@ export class HolderService {
       'vct',
       'docType',
     ])
+  }
+
+  private filterV2LdpRecords(records: GenericRecord[], query: CredentialListQuery): GenericRecord[] {
+    // VCDM 2.0 records carry no `credentialType` tag, so they cannot match that filter
+    if (this.normalizeFilterValue(query.credentialType)) return []
+    const wanted = this.normalizeFilterValue(query.types)
+    if (!wanted) return records
+    const wantedTypes = Array.isArray(wanted) ? wanted : [wanted]
+    return records.filter((record) => {
+      const types = record.getTags().types
+      return wantedTypes.every((type) => Array.isArray(types) && types.includes(type))
+    })
   }
 
   private normalizeFilterValue(value: FilterValue): FilterValue {
@@ -505,6 +525,14 @@ export class HolderService {
         }
         */
 
+        const generic: unknown = credentialRecord
+        if (generic instanceof GenericRecord) {
+          return await agentReq.agent.genericRecords.save({
+            id: generic.id,
+            content: generic.content,
+            tags: generic.getTags(),
+          })
+        }
         if (credentialRecord instanceof MdocRecord) {
           return await agentReq.agent.mdoc.store({ record: credentialRecord })
         }
@@ -794,6 +822,11 @@ export class HolderService {
 
   public async deleteCredential(agentReq: Req, { credentialId, credentialType }: DeleteCredentialBody) {
     if (credentialType === CredentialType.W3C_VC) {
+      const v2Record = await agentReq.agent.genericRecords.findById(credentialId)
+      if (v2Record?.getTags()[LDP_VC_V2_RECORD_TAG] === 'true') {
+        return await agentReq.agent.genericRecords.deleteById(credentialId)
+      }
+
       const w3cCredentialService = await agentReq.agent.dependencyManager.resolve(W3cCredentialService)
       // const w3cV2CredentialService = await agentReq.agent.dependencyManager.resolve(W3cV2CredentialService)
 
