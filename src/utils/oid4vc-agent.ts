@@ -517,6 +517,11 @@ function mapW3cCredentialBinding(
     credentialSubject: rawSubject,
   }
 
+  // Revocable offers inject a credentialStatus (e.g. a BitstringStatusListEntry) into the payload
+  if (payload.credentialStatus) {
+    credentialJson.credentialStatus = payload.credentialStatus
+  }
+
   if (isV2) {
     credentialJson.validFrom = payload.validFrom || payload.issuanceDate
     if (payload.validUntil || payload.expirationDate) {

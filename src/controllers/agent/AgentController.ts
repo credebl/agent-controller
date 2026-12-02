@@ -10,6 +10,7 @@ import type {
 
 import {
   JsonTransformer,
+  W3cCredential,
   W3cJsonLdVerifiableCredential,
   TypedArrayEncoder,
   ClaimFormat,
@@ -161,6 +162,11 @@ export class AgentController extends Controller {
     }
 
     credentialData.format = ClaimFormat.LdpVc
+    // Parse the credential here: Credo's W3cCredential constructor keeps only `id` and `type` of a
+    // credentialStatus, which would drop BitstringStatusListEntry's statusPurpose/statusListIndex/etc.
+    if (credentialData.credential && !(credentialData.credential instanceof W3cCredential)) {
+      credentialData.credential = JsonTransformer.fromJSON(credentialData.credential, W3cCredential)
+    }
     const signedCredential = (await request.agent.w3cCredentials.signCredential(
       credentialData,
     )) as W3cJsonLdVerifiableCredential
