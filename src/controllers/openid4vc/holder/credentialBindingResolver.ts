@@ -74,19 +74,22 @@ export class HolderBindingMismatchError extends UnprocessableEntityError {}
 export function assertW3cCredentialsBoundToHolderDid(records: unknown[], holderDidUrl: string) {
   const holderDid = parseDid(holderDidUrl).did
   for (const record of records) {
-    let subjectIds: string[]
+    let subjectIdsPerCredential: string[][]
     if (record instanceof W3cCredentialRecord) {
-      subjectIds = record.firstCredential.credentialSubjectIds
+      subjectIdsPerCredential = [record.firstCredential.credentialSubjectIds]
     } else if (record instanceof GenericRecord && record.getTags()[LDP_VC_V2_RECORD_TAG] === 'true') {
-      subjectIds = getVcdm2SubjectIds(record.content.credentials)
+      // Every credential in the response is stored, so each one must be bound to the holder
+      subjectIdsPerCredential = getVcdm2SubjectIds(record.content.credentials)
     } else {
       continue
     }
 
-    if (!subjectIds.some((subjectId) => tryParseDid(subjectId)?.did === holderDid)) {
-      throw new HolderBindingMismatchError(
-        `The issuer returned a credential whose subject (${subjectIds.join(', ') || 'none'}) is not the holder DID '${holderDid}'`,
-      )
+    for (const subjectIds of subjectIdsPerCredential) {
+      if (!subjectIds.some((subjectId) => tryParseDid(subjectId)?.did === holderDid)) {
+        throw new HolderBindingMismatchError(
+          `The issuer returned a credential whose subject (${subjectIds.join(', ') || 'none'}) is not the holder DID '${holderDid}'`,
+        )
+      }
     }
   }
 }

@@ -80,6 +80,24 @@ export class LdpVpV2 {
   }
 }
 
+/** Splits DCQL matches into the VCDM 2.0 records handled here (`ours`) and everything Credo handles (`others`). */
+function splitByRecordKind(credentialQueryToCredential: Record<string, any[]>) {
+  const others: Record<string, any[]> = {}
+  const ours: Record<string, LdpVcV2DcqlRecord[]> = {}
+  for (const [queryId, matches] of Object.entries(credentialQueryToCredential)) {
+    for (const match of matches) {
+      if (match.credentialRecord instanceof LdpVcV2DcqlRecord) {
+        ours[queryId] ??= []
+        ours[queryId].push(match.credentialRecord)
+      } else {
+        others[queryId] ??= []
+        others[queryId].push(match)
+      }
+    }
+  }
+  return { ours, others }
+}
+
 let installed = false
 
 /**
@@ -107,49 +125,52 @@ export function installOpenId4VpV2Ldp(): void {
     const stored = await agentContext.dependencyManager
       .resolve(GenericRecordsApi)
       .findAllByQuery({ [LDP_VC_V2_RECORD_TAG]: 'true' })
-    const matching: GenericRecord[] = []
-    for (const record of stored) {
-      // Credentials received before the expanded types were tagged get them computed here
-      const tagged = record.getTags().expandedTypes
-      const expanded = Array.isArray(tagged)
-        ? tagged
-        : await getExpandedTypes(agentContext, (record.content.credentials as JsonObject[])[0])
-      if (typeValues.some((values) => values.every((value) => expanded.includes(value)))) matching.push(record)
-    }
-    return [...records, ...matching.map((record) => new LdpVcV2DcqlRecord(record))]
+    const matching = await Promise.all(
+      stored.map(async (record) => {
+        // Credentials received before the expanded types were tagged get them computed here
+        const tagged = record.getTags().expandedTypes
+        const expanded = Array.isArray(tagged)
+          ? tagged
+          : await getExpandedTypes(agentContext, (record.content.credentials as JsonObject[])[0])
+        return typeValues.some((values) => values.every((value) => expanded.includes(value))) ? record : undefined
+      }),
+    )
+    return [
+      ...records,
+      ...matching.filter((record): record is GenericRecord => !!record).map((record) => new LdpVcV2DcqlRecord(record)),
+    ]
   }
 
   const createPresentation = dcql.createPresentation
   dcql.createPresentation = async function (this: any, agentContext: AgentContext, options: any) {
-    const others: Record<string, any[]> = {}
-    const ours: Record<string, LdpVcV2DcqlRecord[]> = {}
-    for (const [queryId, matches] of Object.entries(options.credentialQueryToCredential as Record<string, any[]>)) {
-      for (const match of matches) {
-        const target = match.credentialRecord instanceof LdpVcV2DcqlRecord ? ours : others
-        ;(target[queryId] ??= [] as any[]).push(target === ours ? match.credentialRecord : match)
-      }
-    }
+    const { ours, others } = splitByRecordKind(options.credentialQueryToCredential)
     if (Object.keys(ours).length === 0) return createPresentation.call(this, agentContext, options)
 
     const result = Object.keys(others).length
       ? await createPresentation.call(this, agentContext, { ...options, credentialQueryToCredential: others })
       : { dcqlPresentation: {}, encodedDcqlPresentation: {} }
 
-    for (const [queryId, records] of Object.entries(ours)) {
-      for (const record of records) {
+    const pairs = Object.entries(ours).flatMap(([queryId, records]) => records.map((record) => ({ queryId, record })))
+    const signedPresentations = await Promise.all(
+      pairs.map(async ({ record }) => {
         const subjectId = record.firstCredential.credentialSubjectIds[0]
         if (!subjectId) throw new Error('Cannot create presentation for credentials without subject id')
         const verificationMethod = await this.getVerificationMethodForSubjectId(agentContext, subjectId)
-        const signed = await signV2Presentation(agentContext, {
+        return signV2Presentation(agentContext, {
           credentials: [record.credential],
           verificationMethod: verificationMethod.id,
           challenge: options.challenge,
           domain: options.domain,
         })
-        ;(result.dcqlPresentation[queryId] ??= []).push(new LdpVpV2(signed))
-        ;(result.encodedDcqlPresentation[queryId] ??= []).push(signed)
-      }
-    }
+      }),
+    )
+    pairs.forEach(({ queryId }, index) => {
+      const signed = signedPresentations[index]
+      result.dcqlPresentation[queryId] ??= []
+      result.dcqlPresentation[queryId].push(new LdpVpV2(signed))
+      result.encodedDcqlPresentation[queryId] ??= []
+      result.encodedDcqlPresentation[queryId].push(signed)
+    })
     return result
   }
 
@@ -192,9 +213,10 @@ export function installOpenId4VpV2Ldp(): void {
       domain: options.audience,
     })
     if (!result.isValid) {
+      const detail = result.error ? ` ${result.error.message}` : ''
       return {
         verified: false,
-        reason: `Error occurred during verification of presentation.${result.error ? ` ${result.error.message}` : ''}`,
+        reason: `Error occurred during verification of presentation.${detail}`,
         cause: result.error,
       }
     }

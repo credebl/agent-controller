@@ -11,10 +11,12 @@ export function isVcdm2JsonLdCredential(credential: unknown): boolean {
   return asArray((credential as { '@context'?: unknown })['@context'])[0] === CREDENTIALS_V2_CONTEXT_URL
 }
 
-/** Subject ids of the first credential in a stored VCDM 2.0 record's `credentials`. */
-export function getVcdm2SubjectIds(credentials: unknown): string[] {
-  const first = Array.isArray(credentials) ? credentials[0] : undefined
-  return asArray((first as { credentialSubject?: unknown } | undefined)?.credentialSubject)
-    .map((subject) => (subject as { id?: unknown } | undefined)?.id)
-    .filter((id): id is string => typeof id === 'string')
+/** Subject ids of each credential in a stored VCDM 2.0 record's `credentials`, one list per credential. */
+export function getVcdm2SubjectIds(credentials: unknown): string[][] {
+  if (!Array.isArray(credentials)) return []
+  return credentials.map((credential) =>
+    asArray((credential as { credentialSubject?: unknown } | undefined)?.credentialSubject)
+      .map((subject) => (subject as { id?: unknown } | undefined)?.id)
+      .filter((id): id is string => typeof id === 'string'),
+  )
 }

@@ -1185,6 +1185,13 @@ describe('HolderService VCDM 2.0 ldp_vc records', () => {
       pageSize: 10,
     })
     expect(degrees.data).toHaveLength(1)
+
+    const byCredentialType: any = await new HolderService().getW3cCredentials(agentReq, {
+      credentialType: 'student',
+      page: 1,
+      pageSize: 10,
+    })
+    expect(byCredentialType.data).toHaveLength(0)
   })
 
   it('deletes a stored VCDM 2.0 credential through the generic records API', async () => {

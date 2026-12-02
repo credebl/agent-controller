@@ -114,14 +114,14 @@ export async function verifyV2Presentation(
     })
     if (!result.verified) return { isValid: false, error: result.error ?? new Error('Presentation proof is invalid') }
 
-    const holders = asArray(presentation.proof).map(
-      (proof) => parseDid((proof as Record<string, string>).verificationMethod).did,
+    const holders = new Set(
+      asArray(presentation.proof).map((proof) => parseDid((proof as Record<string, string>).verificationMethod).did),
     )
     for (const credential of credentials) {
       const subjectIds = asArray(credential.credentialSubject)
         .map((subject) => (subject as { id?: string } | undefined)?.id)
         .filter((id): id is string => typeof id === 'string')
-      if (subjectIds.length > 0 && !subjectIds.some((id) => holders.includes(parseDid(id).did))) {
+      if (subjectIds.length > 0 && !subjectIds.some((id) => holders.has(parseDid(id).did))) {
         return {
           isValid: false,
           error: new Error(

@@ -124,6 +124,8 @@ export class HolderService {
   }
 
   private filterV2LdpRecords(records: GenericRecord[], query: CredentialListQuery): GenericRecord[] {
+    // VCDM 2.0 records carry no `credentialType` tag, so they cannot match that filter
+    if (this.normalizeFilterValue(query.credentialType)) return []
     const wanted = this.normalizeFilterValue(query.types)
     if (!wanted) return records
     const wantedTypes = Array.isArray(wanted) ? wanted : [wanted]

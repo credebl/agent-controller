@@ -23,17 +23,17 @@ describe('isVcdm2JsonLdCredential', () => {
 })
 
 describe('getVcdm2SubjectIds', () => {
-  it('reads the subject ids of the first credential', () => {
+  it('reads the subject ids of every credential', () => {
     expect(
       getVcdm2SubjectIds([
         { credentialSubject: [{ id: 'did:a' }, { id: 'did:b' }] },
         { credentialSubject: { id: 'x' } },
       ]),
-    ).toEqual(['did:a', 'did:b'])
+    ).toEqual([['did:a', 'did:b'], ['x']])
   })
 
   it('returns no ids when there is none', () => {
-    expect(getVcdm2SubjectIds([{ credentialSubject: {} }])).toEqual([])
+    expect(getVcdm2SubjectIds([{ credentialSubject: {} }])).toEqual([[]])
     expect(getVcdm2SubjectIds(undefined)).toEqual([])
   })
 })

@@ -752,6 +752,19 @@ describe('assertW3cCredentialsBoundToHolderDid', () => {
       )
     })
 
+    it('rejects the record when any of its credentials is bound to another subject', () => {
+      const record = new GenericRecord(
+        {
+          credentials: [
+            { credentialSubject: { id: HOLDER_KEY } },
+            { credentialSubject: { id: 'did:key:z6MkOther#z6MkOther' } },
+          ],
+        },
+        { ldpVcV2: 'true' },
+      )
+      expect(() => assertW3cCredentialsBoundToHolderDid([record], HOLDER_KEY)).toThrow(HolderBindingMismatchError)
+    })
+
     it('ignores generic records that are not VCDM 2.0 credentials', () => {
       expect(() =>
         assertW3cCredentialsBoundToHolderDid([new GenericRecord({}, { other: 'true' })], HOLDER_KEY),

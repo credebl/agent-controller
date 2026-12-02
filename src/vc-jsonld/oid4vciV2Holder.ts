@@ -59,11 +59,12 @@ export function installOpenId4VciV2LdpHolder(): void {
       return original.call(this, agentContext, credentialResponse, options)
     }
 
-    for (const credential of credentials as JsonObject[]) {
-      const result = await verifyV2Credential(agentContext, { credential })
-      if (!result.isValid) {
-        throw new CredoError(`Failed to validate credential, error = ${result.error?.message ?? 'invalid proof'}`)
-      }
+    const results = await Promise.all(
+      (credentials as JsonObject[]).map((credential) => verifyV2Credential(agentContext, { credential })),
+    )
+    const invalid = results.find((result) => !result.isValid)
+    if (invalid) {
+      throw new CredoError(`Failed to validate credential, error = ${invalid.error?.message ?? 'invalid proof'}`)
     }
 
     const first = credentials[0] as JsonObject

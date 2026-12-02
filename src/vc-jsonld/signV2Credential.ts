@@ -47,7 +47,7 @@ function getSuiteClass(proofType: string): any {
   return SuiteClass
 }
 
-export async function resolveSigningKey(
+async function resolveSigningKeyWithType(
   agentContext: AgentContext,
   verificationMethod: string,
   documentLoader: JsonLdDocumentLoader,
@@ -65,7 +65,20 @@ export async function resolveSigningKey(
   } else {
     publicJwk.keyId = publicJwk.legacyKeyId
   }
-  return publicJwk
+  return { publicJwk, verificationMethodType: verificationMethodInstance.type }
+}
+
+export async function resolveSigningKey(
+  agentContext: AgentContext,
+  verificationMethod: string,
+  documentLoader: JsonLdDocumentLoader,
+) {
+  return (await resolveSigningKeyWithType(agentContext, verificationMethod, documentLoader)).publicJwk
+}
+
+/** The Ed25519 suite matching the verification method type, since each suite rejects the other's key type. */
+function inferProofType(verificationMethodType: string): SupportedV2ProofType {
+  return verificationMethodType === 'Ed25519VerificationKey2020' ? 'Ed25519Signature2020' : DEFAULT_V2_PROOF_TYPE
 }
 
 /**
@@ -80,8 +93,12 @@ export async function signV2Credential(
 ): Promise<Record<string, unknown>> {
   const documentLoader = withInlineContexts(options.documentLoader ?? resolveDocumentLoader(agentContext))
   const WalletKeyPair = createKmsKeyPairClass(agentContext)
-  const signingKey = await resolveSigningKey(agentContext, options.verificationMethod, documentLoader)
-  const proofType = options.proofType ?? DEFAULT_V2_PROOF_TYPE
+  const { publicJwk: signingKey, verificationMethodType } = await resolveSigningKeyWithType(
+    agentContext,
+    options.verificationMethod,
+    documentLoader,
+  )
+  const proofType = options.proofType ?? inferProofType(verificationMethodType)
   const SuiteClass = getSuiteClass(proofType)
 
   const keyPair = new WalletKeyPair({
