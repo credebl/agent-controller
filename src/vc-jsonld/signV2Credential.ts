@@ -47,7 +47,7 @@ function getSuiteClass(proofType: string): any {
   return SuiteClass
 }
 
-async function resolveSigningKey(
+export async function resolveSigningKey(
   agentContext: AgentContext,
   verificationMethod: string,
   documentLoader: JsonLdDocumentLoader,
