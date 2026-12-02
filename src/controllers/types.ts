@@ -621,9 +621,14 @@ export type ExtensibleW3cCredential = W3cCredential & {
 }
 
 export type CustomW3cJsonLdSignCredentialOptions = Omit<W3cJsonLdSignCredentialOptions, 'format' | 'credential'> & {
-  credential: Omit<W3cCredential, 'context' | 'credentialSubject'> & {
+  credential: Omit<W3cCredential, 'context' | 'credentialSubject' | 'credentialStatus'> & {
     '@context': Array<string | Record<string, unknown>>
     credentialSubject: SingleOrArray<JsonObject>
+    /**
+     * Status entry, e.g. a `BitstringStatusListEntry`. Entry-specific properties such as `statusPurpose`,
+     * `statusListIndex` and `statusListCredential` must be kept, so extra properties are allowed.
+     */
+    credentialStatus?: { id: string; type: string; [key: string]: unknown }
   }
   [key: string]: unknown
 }
