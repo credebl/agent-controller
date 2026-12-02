@@ -26,6 +26,7 @@ import {
 import { OpenId4VciCredentialFormatProfile } from '@credo-ts/openid4vc'
 import { container } from 'tsyringe'
 
+import { installOpenId4VciV2LdpSigning } from '../vc-jsonld/oid4vciV2Signing'
 import { getStoredX509Chain } from '../controllers/x509/didX509.utils'
 import { SignerMethod } from '../enums/enum'
 
@@ -445,6 +446,8 @@ async function getDidX509Certificates(agentContext: AgentContext, did: string): 
       X509Certificate.fromEncodedCertificate(Buffer.from(certificate, 'base64url').toString('base64')),
     )
 }
+
+installOpenId4VciV2LdpSigning()
 
 function handleW3cCredentialFormat(
   credentialConfiguration: any,
