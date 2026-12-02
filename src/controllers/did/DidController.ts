@@ -30,9 +30,22 @@ import {
 } from '@credo-ts/core'
 import { Key, KeyAlgorithm } from '@openwallet-foundation/askar-nodejs'
 import { openBaoKeyId } from '@sovio-id/credo-openbao-kms'
+import {
+  Body,
+  Controller,
+  Example,
+  Get,
+  Path,
+  Post,
+  Query,
+  Route,
+  Tags,
+  Security,
+  Request,
+  Response,
+} from '@tsoa/runtime'
 import axios from 'axios'
 import { Request as Req } from 'express'
-import { Body, Controller, Example, Get, Path, Post, Query, Route, Tags, Security, Request, Response } from 'tsoa'
 import { injectable } from 'tsyringe'
 import { container } from 'tsyringe'
 

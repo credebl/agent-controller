@@ -2,7 +2,7 @@
  * Phase 6.0 gate: proves Bitstring Status List fields survive Credo's VCDM 1.0
  * `W3cCredential` + `W3cCredentialStatus` JSON transformation and signing.
  *
- *   yarn test:v1-status-roundtrip
+ *   bun run test:v1-status-roundtrip
  */
 import { ClaimFormat, JsonTransformer, W3cCredential } from '@credo-ts/core'
 

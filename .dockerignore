@@ -1,0 +1,10 @@
+node_modules
+build
+.git
+.github
+.claude
+coverage
+*.md
+!README.md
+config.json
+.env*

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 
 /**
  * Starts the built agent-controller with no Indy ledger (`indyLedger: []`, no `BCOVRIN_TEST_GENESIS`) and a throw-away
- * SQLite wallet, then exercises it over HTTP. Nothing is mocked. Opt-in: run `yarn test:no-indy`, which builds first.
+ * SQLite wallet, then exercises it over HTTP. Nothing is mocked. Opt-in: run `bun run test:no-indy`, which builds first.
  */
 const enabled = process.env.NO_INDY_LEDGER_INTEGRATION === '1'
 const describeLive = enabled ? describe : describe.skip
@@ -51,7 +51,7 @@ describeLive('agent-controller without an Indy ledger', () => {
 
   beforeAll(async () => {
     if (!existsSync(join(repoRoot, 'build', 'cli.js'))) {
-      throw new Error('build/ is missing: run `yarn build` (or `yarn test:no-indy`) first')
+      throw new Error('build/ is missing: run `bun run build` (or `bun run test:no-indy`) first')
     }
 
     workDir = mkdtempSync(join(tmpdir(), 'no-indy-ledger-'))
