@@ -2566,6 +2566,9 @@
 			"W3cCredentialRecord": {
 				"$ref": "#/components/schemas/Record_string.unknown_"
 			},
+			"W3cV2CredentialRecord": {
+				"$ref": "#/components/schemas/Record_string.unknown_"
+			},
 			"GenericRecord": {
 				"$ref": "#/components/schemas/Record_string.unknown_"
 			},
@@ -6484,7 +6487,7 @@
 	},
 	"info": {
 		"title": "agent-controller",
-		"version": "2.3.3",
+		"version": "2.3.4",
 		"description": "Rest endpoint wrapper for using your agent over HTTP",
 		"license": {
 			"name": "Apache-2.0"
@@ -8169,6 +8172,9 @@
 												"anyOf": [
 													{
 														"$ref": "#/components/schemas/W3cCredentialRecord"
+													},
+													{
+														"$ref": "#/components/schemas/W3cV2CredentialRecord"
 													},
 													{
 														"$ref": "#/components/schemas/GenericRecord"
