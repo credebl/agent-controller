@@ -9,7 +9,7 @@
  *
  * Like the other smoke tests it runs through Node's native `require(esm)` (Credo is ESM-only).
  */
-import type { Server } from 'http'
+import type { Server } from 'node:http'
 
 import { AskarModule } from '@credo-ts/askar'
 import {
@@ -84,9 +84,8 @@ function decodeJwt(compact: string): { header: Record<string, unknown>; payload:
   }
 }
 
-async function main(): Promise<void> {
-  const app = express()
-  const issuerAgent = new Agent({
+function createIssuerAgent(app: express.Express) {
+  return new Agent({
     config: {
       allowInsecureHttpUrls: true,
       label: 'smoke-issuer',
@@ -115,7 +114,10 @@ async function main(): Promise<void> {
       }),
     },
   })
-  const holderAgent = new Agent({
+}
+
+function createHolderAgent() {
+  return new Agent({
     config: {
       allowInsecureHttpUrls: true,
       label: 'smoke-holder',
@@ -136,6 +138,155 @@ async function main(): Promise<void> {
       openid4vc: new OpenId4VcModule(),
     },
   })
+}
+
+type IssuerAgent = ReturnType<typeof createIssuerAgent>
+type HolderAgent = ReturnType<typeof createHolderAgent>
+
+async function createSmokeIssuer(issuerAgent: IssuerAgent): Promise<string> {
+  const created = await issuerAgent.dids.create({
+    method: 'key',
+    options: { createKey: { type: { kty: 'OKP', crv: 'Ed25519' } } },
+  })
+  const credentialConfigurationsSupported: Record<string, any> = {}
+  for (const format of ['ldp_vc', 'jwt_vc_json-ld']) {
+    credentialConfigurationsSupported[configurationId(format)] = {
+      format,
+      scope: `openid4vc:${configurationId(format)}`,
+      cryptographic_binding_methods_supported: ['did:key', 'did:jwk'],
+      proof_types_supported: { jwt: { proof_signing_alg_values_supported: ['ES256', 'EdDSA'] } },
+      credential_definition: {
+        '@context': ['https://www.w3.org/2018/credentials/v1'],
+        type: ['VerifiableCredential', 'PersonCredential'],
+      },
+    }
+  }
+  await issuerAgent.modules.openid4vc.issuer.createIssuer({ issuerId: ISSUER_ID, credentialConfigurationsSupported })
+  return created.didState.did as string
+}
+
+/** Binds the credential to a fresh holder did:jwk (or did:key) of the first supported algorithm. */
+const credentialBindingResolver = async ({ supportedDidMethods, proofTypes, agentContext }: any) => {
+  const algorithm = proofTypes.jwt?.supportedSignatureAlgorithms?.[0] ?? 'EdDSA'
+  const kms = agentContext.resolve(Kms.KeyManagementApi)
+  const key = await kms.createKeyForSignatureAlgorithm({ algorithm, backend: 'askar' })
+  const publicJwk = Kms.PublicJwk.fromUnknown(key.publicJwk)
+  const method = supportedDidMethods?.includes('did:jwk') ? 'jwk' : 'key'
+  const dids = agentContext.dependencyManager.resolve(DidsApi)
+  const didResult = await dids.create({ method, options: { keyId: publicJwk.keyId } })
+  const did = didResult.didState.did as string
+  const vm =
+    method === 'jwk' ? DidJwk.fromDid(did).verificationMethodId : `${did}#${DidKey.fromDid(did).publicJwk.fingerprint}`
+  return { method: 'did' as const, didUrls: [vm] }
+}
+
+async function checkLdpCredential(issuerAgent: IssuerAgent, testCase: Case, rawCredential: any): Promise<void> {
+  assert(rawCredential.proof, 'ldp credential has an embedded proof')
+  const context = JSON.stringify(rawCredential['@context'])
+  if (testCase.version === 'v2.0') {
+    assert(context.includes('credentials/v2'), 'ldp credential uses the credentials/v2 context')
+    assert(rawCredential.validFrom, 'ldp credential has validFrom')
+    assert(rawCredential.proof?.type === 'DataIntegrityProof', 'the proof is a Data Integrity proof')
+    const verified = await issuerAgent.dependencyManager
+      .resolve(W3cV2CredentialService)
+      .verifyCredential(issuerAgent.context, {
+        credential: W3cV2DataIntegrityVerifiableCredential.fromObject(rawCredential),
+      })
+    assert(verified.isValid, 'the v2.0 ldp credential signature verifies')
+  } else {
+    assert(context.includes('credentials/v1'), 'ldp credential uses the credentials/v1 context')
+  }
+  assert(rawCredential.credentialSubject?.full_name === SUBJECT.full_name, 'claims are in the credential')
+}
+
+async function checkJwtCredential(issuerAgent: IssuerAgent, testCase: Case, rawCredential: any): Promise<void> {
+  assert(typeof rawCredential === 'string', 'JWT credential is a compact JWS')
+  const { header, payload: jwtPayload } = decodeJwt(rawCredential)
+  console.log(`  typ=${String(header.typ)} alg=${String(header.alg)}`)
+  const body = jwtPayload.vc ?? jwtPayload
+  assert(body.credentialSubject?.full_name === SUBJECT.full_name, 'claims are in the JWT credential')
+  if (testCase.version !== 'v2.0') return
+  const verified = await issuerAgent.dependencyManager
+    .resolve(W3cV2CredentialService)
+    .verifyCredential(issuerAgent.context, { credential: W3cV2JwtVerifiableCredential.fromCompact(rawCredential) })
+  assert(verified.isValid, 'the v2.0 vc+jwt signature verifies')
+}
+
+async function runCase(
+  issuerAgent: IssuerAgent,
+  holderAgent: HolderAgent,
+  issuerDid: string,
+  testCase: Case,
+): Promise<void> {
+  console.log(`\n[${testCase.name}]`)
+  const supportedId = configurationId(testCase.format)
+  // The same payload the platform sends, passed through the agent's own version transform.
+  const payload = transformPayloadForVersion(
+    {
+      '@context': ['https://www.w3.org/2018/credentials/v1'],
+      type: ['VerifiableCredential', 'PersonCredential'],
+      credentialSubject: { ...SUBJECT },
+      issuanceDate: '2026-11-25T00:00:00.000Z',
+      expirationDate: '2027-11-25T00:00:00.000Z',
+    },
+    testCase.version === 'v2.0' ? 'v2.0' : undefined,
+  )
+
+  const { credentialOffer } = await issuerAgent.modules.openid4vc.issuer.createCredentialOffer({
+    issuerId: ISSUER_ID,
+    credentialConfigurationIds: [supportedId],
+    preAuthorizedCodeFlowConfig: {},
+    issuanceMetadata: {
+      credentials: [
+        {
+          credentialSupportedId: supportedId,
+          signerOptions: { method: 'did', did: issuerDid },
+          format: testCase.format,
+          payload,
+        },
+      ],
+    },
+  })
+
+  const holder = holderAgent.modules.openid4vc.holder
+  const resolved = await holder.resolveCredentialOffer(credentialOffer)
+  const token = await holder.requestToken({ resolvedCredentialOffer: resolved })
+  lastCredentialResponse = undefined
+  const issued = await holder.requestCredentials({
+    resolvedCredentialOffer: resolved,
+    ...token,
+    credentialConfigurationIds: [supportedId],
+    credentialBindingResolver,
+  })
+  assert(issued.credentials.length === 1, 'the holder accepted the credential')
+  const claimFormat = (issued.credentials[0].record as any).firstCredential?.claimFormat
+  console.log(`  holder stored a ${String(claimFormat)} credential`)
+  if (testCase.version === 'v2.0') {
+    const expected = testCase.format === 'ldp_vc' ? 'di_vc' : 'vc+jwt'
+    assert(claimFormat === expected, 'the holder stored a VCDM 2.0 credential')
+  }
+
+  const raw = lastCredentialResponse
+  const rawCredential = raw?.credentials?.[0]?.credential ?? raw?.credential
+  assert(rawCredential, 'the issuer returned a credential (no server_error)')
+  if (testCase.format === 'ldp_vc') {
+    await checkLdpCredential(issuerAgent, testCase, rawCredential)
+  } else {
+    await checkJwtCredential(issuerAgent, testCase, rawCredential)
+  }
+}
+
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  const cause = error.cause instanceof Error ? error.cause.message : ''
+  return `${error.message} | ${cause}`
+}
+
+async function main(): Promise<void> {
+  const app = express()
+  app.disable('x-powered-by')
+  const issuerAgent = createIssuerAgent(app)
+  const holderAgent = createHolderAgent()
 
   await issuerAgent.initialize()
   await holderAgent.initialize()
@@ -143,142 +294,19 @@ async function main(): Promise<void> {
 
   const failures: string[] = []
   try {
-    const created = await issuerAgent.dids.create({
-      method: 'key',
-      options: { createKey: { type: { kty: 'OKP', crv: 'Ed25519' } } },
-    })
-    const issuerDid = created.didState.did as string
-
-    const credentialConfigurationsSupported: Record<string, any> = {}
-    for (const format of ['ldp_vc', 'jwt_vc_json-ld']) {
-      credentialConfigurationsSupported[configurationId(format)] = {
-        format,
-        scope: `openid4vc:${configurationId(format)}`,
-        cryptographic_binding_methods_supported: ['did:key', 'did:jwk'],
-        proof_types_supported: { jwt: { proof_signing_alg_values_supported: ['ES256', 'EdDSA'] } },
-        credential_definition: {
-          '@context': ['https://www.w3.org/2018/credentials/v1'],
-          type: ['VerifiableCredential', 'PersonCredential'],
-        },
-      }
-    }
-    await issuerAgent.modules.openid4vc.issuer.createIssuer({
-      issuerId: ISSUER_ID,
-      credentialConfigurationsSupported,
-    })
-
-    for (const testCase of CASES) {
-      console.log(`\n[${testCase.name}]`)
-      const supportedId = configurationId(testCase.format)
-      // The same payload the platform sends, passed through the agent's own version transform.
-      const payload = transformPayloadForVersion(
-        {
-          '@context': ['https://www.w3.org/2018/credentials/v1'],
-          type: ['VerifiableCredential', 'PersonCredential'],
-          credentialSubject: { ...SUBJECT },
-          issuanceDate: '2026-11-25T00:00:00.000Z',
-          expirationDate: '2027-11-25T00:00:00.000Z',
-        },
-        testCase.version === 'v2.0' ? 'v2.0' : undefined,
-      )
-
-      try {
-        const { credentialOffer, issuanceSession } = await issuerAgent.modules.openid4vc.issuer.createCredentialOffer({
-          issuerId: ISSUER_ID,
-          credentialConfigurationIds: [supportedId],
-          preAuthorizedCodeFlowConfig: {},
-          issuanceMetadata: {
-            credentials: [
-              {
-                credentialSupportedId: supportedId,
-                signerOptions: { method: 'did', did: issuerDid },
-                format: testCase.format,
-                payload,
-              },
-            ],
-          },
-        })
-
-        const holder = holderAgent.modules.openid4vc.holder
-        const resolved = await holder.resolveCredentialOffer(credentialOffer)
-        const token = await holder.requestToken({ resolvedCredentialOffer: resolved })
-        lastCredentialResponse = undefined
-        const issued = await holder.requestCredentials({
-          resolvedCredentialOffer: resolved,
-          ...token,
-          credentialConfigurationIds: [supportedId],
-          credentialBindingResolver: async ({ supportedDidMethods, proofTypes, agentContext }) => {
-            const algorithm = proofTypes.jwt?.supportedSignatureAlgorithms?.[0] ?? 'EdDSA'
-            const kms = agentContext.resolve(Kms.KeyManagementApi)
-            const key = await kms.createKeyForSignatureAlgorithm({ algorithm, backend: 'askar' })
-            const publicJwk = Kms.PublicJwk.fromUnknown(key.publicJwk)
-            const method = supportedDidMethods?.includes('did:jwk') ? 'jwk' : 'key'
-            const dids = agentContext.dependencyManager.resolve(DidsApi)
-            const didResult = await dids.create({ method, options: { keyId: publicJwk.keyId } })
-            const did = didResult.didState.did as string
-            const vm =
-              method === 'jwk'
-                ? DidJwk.fromDid(did).verificationMethodId
-                : `${did}#${DidKey.fromDid(did).publicJwk.fingerprint}`
-            return { method: 'did', didUrls: [vm] }
-          },
-        })
-        assert(issued.credentials.length === 1, 'the holder accepted the credential')
-        const claimFormat = (issued.credentials[0].record as any).firstCredential?.claimFormat
-        console.log(`  holder stored a ${String(claimFormat)} credential`)
-        if (testCase.version === 'v2.0') {
-          assert(
-            claimFormat === (testCase.format === 'ldp_vc' ? 'di_vc' : 'vc+jwt'),
-            'the holder stored a VCDM 2.0 credential',
-          )
-        }
-
-        const raw = lastCredentialResponse
-        const rawCredential = raw?.credentials?.[0]?.credential ?? raw?.credential
-        assert(rawCredential, 'the issuer returned a credential (no server_error)')
-        if (testCase.format === 'ldp_vc') {
-          assert(rawCredential.proof, 'ldp credential has an embedded proof')
-          const context = JSON.stringify(rawCredential['@context'])
-          if (testCase.version === 'v2.0') {
-            assert(context.includes('credentials/v2'), 'ldp credential uses the credentials/v2 context')
-            assert(rawCredential.validFrom, 'ldp credential has validFrom')
-            assert(rawCredential.proof?.type === 'DataIntegrityProof', 'the proof is a Data Integrity proof')
-            const verified = await issuerAgent.dependencyManager
-              .resolve(W3cV2CredentialService)
-              .verifyCredential(issuerAgent.context, {
-                credential: W3cV2DataIntegrityVerifiableCredential.fromObject(rawCredential),
-              })
-            assert(verified.isValid, 'the v2.0 ldp credential signature verifies')
-          } else {
-            assert(context.includes('credentials/v1'), 'ldp credential uses the credentials/v1 context')
-          }
-          assert(rawCredential.credentialSubject?.full_name === SUBJECT.full_name, 'claims are in the credential')
-        } else {
-          assert(typeof rawCredential === 'string', 'JWT credential is a compact JWS')
-          const { header, payload: jwtPayload } = decodeJwt(rawCredential)
-          console.log(`  typ=${String(header.typ)} alg=${String(header.alg)}`)
-          const body = jwtPayload.vc ?? jwtPayload
-          assert(body.credentialSubject?.full_name === SUBJECT.full_name, 'claims are in the JWT credential')
-          if (testCase.version === 'v2.0') {
-            const verified = await issuerAgent.dependencyManager
-              .resolve(W3cV2CredentialService)
-              .verifyCredential(issuerAgent.context, {
-                credential: W3cV2JwtVerifiableCredential.fromCompact(rawCredential),
-              })
-            assert(verified.isValid, 'the v2.0 vc+jwt signature verifies')
-          }
-        }
-        void issuanceSession
-      } catch (error) {
-        const message =
-          error instanceof Error
-            ? `${error.message} | ${error.cause instanceof Error ? error.cause.message : ''}`
-            : String(error)
-        console.log(`  FAILED: ${message}`)
-        if (process.env.DEBUG && error instanceof Error) console.log(error.stack)
-        failures.push(testCase.name)
-      }
-    }
+    const issuerDid = await createSmokeIssuer(issuerAgent)
+    // The cases share the holder's last credential response, so they run one after another.
+    await CASES.reduce(
+      (previous, testCase) =>
+        previous.then(() =>
+          runCase(issuerAgent, holderAgent, issuerDid, testCase).catch((error) => {
+            console.log(`  FAILED: ${describeError(error)}`)
+            if (process.env.DEBUG && error instanceof Error) console.log(error.stack)
+            failures.push(testCase.name)
+          }),
+        ),
+      Promise.resolve(),
+    )
   } finally {
     server.close()
     await issuerAgent.shutdown()

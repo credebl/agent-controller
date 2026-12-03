@@ -129,9 +129,9 @@ export class HolderService {
   }
 
   /** VCDM 2.0 credentials stored by Credo (`vc+jwt` and Data Integrity `di_vc`), filtered by `types`. */
-  private async findW3cV2Records(agentReq: Req, query: CredentialListQuery) {
+  private findW3cV2Records(agentReq: Req, query: CredentialListQuery): Promise<W3cV2CredentialRecord[]> {
     // VCDM 2.0 records carry no `credentialType` tag, so they cannot match that filter
-    if (this.normalizeFilterValue(query.credentialType)) return []
+    if (this.normalizeFilterValue(query.credentialType)) return Promise.resolve([])
     const repository = agentReq.agent.dependencyManager.resolve(W3cV2CredentialRepository)
     return repository.findByQuery(agentReq.agent.context, this.buildTagQuery({ types: query.types }))
   }

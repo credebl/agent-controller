@@ -549,6 +549,38 @@ function mapW3cCredentialBinding(
   }
 }
 
+/** Puts the base context for the VC version first, keeping the other contexts in order. */
+function orderW3cContext(contextArray: any[], isV2: boolean): any[] {
+  const mainContext = isV2 ? CREDENTIALS_CONTEXT_V2_URL : CREDENTIALS_CONTEXT_V1_URL
+  return [mainContext, ...contextArray.filter((c) => c !== mainContext)]
+}
+
+/** VCDM 2.0 uses validFrom/validUntil; VCDM 1.1 uses issuanceDate/expirationDate. */
+function w3cValidityFields(payload: any, isV2: boolean): Record<string, string> {
+  const fields: Record<string, string> = {}
+  if (isV2) {
+    fields.validFrom = payload.validFrom || payload.issuanceDate
+    const validUntil = payload.validUntil || payload.expirationDate
+    if (validUntil) fields.validUntil = validUntil
+  } else {
+    fields.issuanceDate = payload.issuanceDate
+    if (payload.expirationDate) fields.expirationDate = payload.expirationDate
+  }
+  return fields
+}
+
+function setW3cSubjectIds(credInstance: any, subjectId: string | undefined): void {
+  const subject = credInstance.credentialSubject
+  if (!subject) return
+  if (!Array.isArray(subject)) {
+    subject.id = subjectId
+    return
+  }
+  for (const item of subject) {
+    if (item && typeof item === 'object') item.id = item.id || subjectId
+  }
+}
+
 function buildW3cCredential(binding: any, payload: any, credential: any, contextArray: any[], isV2: boolean) {
   const bindingDidUrl = binding.method === 'did' ? (binding as any).didUrl : undefined
   const { credentialSubject: rawSubject, subjectId } = bindW3cCredentialSubject(
@@ -557,55 +589,20 @@ function buildW3cCredential(binding: any, payload: any, credential: any, context
   )
 
   const issuer = payload.issuer || credential.signerOptions.did
-  const finalIssuer = isV2 && typeof issuer === 'string' ? { id: issuer } : issuer
-
-  const mainContext = isV2 ? CREDENTIALS_CONTEXT_V2_URL : CREDENTIALS_CONTEXT_V1_URL
-
-  const finalContext = contextArray.includes(mainContext)
-    ? [mainContext, ...contextArray.filter((c) => c !== mainContext)]
-    : [mainContext, ...contextArray]
-
   const credentialJson: any = {
-    '@context': finalContext,
+    '@context': orderW3cContext(contextArray, isV2),
     type: payload.type,
-    issuer: finalIssuer,
+    issuer: isV2 && typeof issuer === 'string' ? { id: issuer } : issuer,
     credentialSubject: rawSubject,
-  }
-
-  // Revocable offers inject a credentialStatus (e.g. a BitstringStatusListEntry) into the payload
-  if (payload.credentialStatus) {
-    credentialJson.credentialStatus = payload.credentialStatus
-  }
-
-  if (isV2) {
-    // VCDM 2.0 replaces issuanceDate/expirationDate with validFrom/validUntil
-    credentialJson.validFrom = payload.validFrom || payload.issuanceDate
-    if (payload.validUntil || payload.expirationDate) {
-      credentialJson.validUntil = payload.validUntil || payload.expirationDate
-    }
-  } else {
-    credentialJson.issuanceDate = payload.issuanceDate
-    if (payload.expirationDate) {
-      credentialJson.expirationDate = payload.expirationDate
-    }
+    // Revocable offers inject a credentialStatus (e.g. a BitstringStatusListEntry) into the payload
+    ...(payload.credentialStatus ? { credentialStatus: payload.credentialStatus } : {}),
+    ...w3cValidityFields(payload, isV2),
   }
 
   const credInstance: any = isV2
     ? JsonTransformer.fromJSON(credentialJson, W3cV2Credential)
     : JsonTransformer.fromJSON(credentialJson, W3cCredential)
-
-  if (credInstance.credentialSubject) {
-    if (Array.isArray(credInstance.credentialSubject)) {
-      for (const item of credInstance.credentialSubject) {
-        if (item && typeof item === 'object') {
-          item.id = item.id || subjectId
-        }
-      }
-    } else {
-      credInstance.credentialSubject.id = subjectId
-    }
-  }
-
+  setW3cSubjectIds(credInstance, subjectId)
   return credInstance
 }
 
