@@ -1,4 +1,11 @@
-import { ClaimFormat, DcqlError, GenericRecord, SdJwtVcRecord } from '@credo-ts/core'
+import {
+  ClaimFormat,
+  DcqlError,
+  GenericRecord,
+  SdJwtVcRecord,
+  W3cV2CredentialRecord,
+  W3cV2CredentialRepository,
+} from '@credo-ts/core'
 
 import { BadRequestError } from '../../../../errors/errors'
 import {
@@ -43,6 +50,11 @@ jest.mock('@credo-ts/core', () => ({
   },
   W3cCredentialRepository: class {},
   W3cCredentialService: class {},
+  W3cV2CredentialRecord: class {
+    public readonly type = 'W3cV2CredentialRecord'
+  },
+  W3cV2CredentialRepository: class W3cV2CredentialRepository {},
+  W3cV2CredentialService: class {},
   DcqlError: class DcqlError extends Error {},
   JsonTransformer: { toJSON: (record: object) => ({ ...record }) },
 }))
@@ -56,6 +68,14 @@ jest.mock('../credentialBindingResolver', () => ({
   assertOfferAcceptsNewKeyBinding: jest.fn(),
   assertW3cCredentialsBoundToHolderDid: jest.fn(),
 }))
+
+/** Resolves the VCDM 1.1 W3C repository to `findByQuery`, and the VCDM 2.0 one to `v2Records`. */
+const resolveRepositories = (findByQuery: jest.Mock, v2Records: unknown[] = []) =>
+  jest.fn((token: unknown) =>
+    token === W3cV2CredentialRepository
+      ? { findByQuery: jest.fn().mockResolvedValue(v2Records), findById: jest.fn().mockResolvedValue(null) }
+      : { findByQuery },
+  )
 
 describe('HolderService pagination and search', () => {
   let holderService: HolderService
@@ -169,7 +189,7 @@ describe('HolderService pagination and search', () => {
         agent: {
           genericRecords: { findAllByQuery: jest.fn().mockResolvedValue([]) },
           dependencyManager: {
-            resolve: jest.fn().mockReturnValue({ findByQuery }),
+            resolve: resolveRepositories(findByQuery),
           },
         },
       }
@@ -285,7 +305,7 @@ describe('HolderService pagination and search', () => {
         agent: {
           genericRecords: { findAllByQuery: jest.fn().mockResolvedValue([]) },
           dependencyManager: {
-            resolve: jest.fn().mockReturnValue({ findByQuery }),
+            resolve: resolveRepositories(findByQuery),
           },
         },
       }
@@ -302,7 +322,7 @@ describe('HolderService pagination and search', () => {
         agent: {
           genericRecords: { findAllByQuery: jest.fn().mockResolvedValue([]) },
           dependencyManager: {
-            resolve: jest.fn().mockReturnValue({ findByQuery }),
+            resolve: resolveRepositories(findByQuery),
           },
         },
       }
@@ -349,6 +369,7 @@ describe('HolderService requestCredential', () => {
         config: { logger: { warn: jest.fn() } },
         modules: { openid4vc: { holder } },
         w3cCredentials: { store: jest.fn(async ({ record }: any) => record) },
+        w3cV2Credentials: { store: jest.fn(async ({ record }: any) => record) },
         mdoc: { store: jest.fn(async ({ record }: any) => record) },
         sdJwtVc: { store: jest.fn(async ({ record }: any) => record) },
         genericRecords: {
@@ -384,6 +405,16 @@ describe('HolderService requestCredential', () => {
       content: record.content,
       tags: { ldpVcV2: 'true', types: ['VerifiableCredential'] },
     })
+    expect(agentReq.agent.w3cCredentials.store).not.toHaveBeenCalled()
+  })
+
+  it('stores a received VCDM 2.0 vc+jwt or Data Integrity credential with the W3C V2 credentials API', async () => {
+    const record = new W3cV2CredentialRecord()
+    const { agentReq } = createAgentReq({ credentials: [{ record }] })
+
+    await new HolderService().requestCredential(agentReq, { credentialOfferUri: 'openid-credential-offer://x' })
+
+    expect(agentReq.agent.w3cV2Credentials.store).toHaveBeenCalledWith({ record })
     expect(agentReq.agent.w3cCredentials.store).not.toHaveBeenCalled()
   })
 
@@ -1185,6 +1216,31 @@ describe('HolderService VCDM 2.0 ldp_vc records', () => {
       pageSize: 10,
     })
     expect(degrees.data).toHaveLength(1)
+
+    const byCredentialType: any = await new HolderService().getW3cCredentials(agentReq, {
+      credentialType: 'student',
+      page: 1,
+      pageSize: 10,
+    })
+    expect(byCredentialType.data).toHaveLength(0)
+  })
+
+  it('lists VCDM 2.0 records stored by Credo, filtered by type, but not for a credentialType filter', async () => {
+    const v2 = { id: 'v2', getTags: () => ({ types: ['VerifiableCredential', 'Degree'] }) }
+    const findByQuery = jest.fn().mockResolvedValue([])
+    const resolve = resolveRepositories(findByQuery, [v2])
+    const agentReq: any = {
+      agent: { dependencyManager: { resolve }, genericRecords: { findAllByQuery: jest.fn().mockResolvedValue([]) } },
+    }
+
+    const degrees: any = await new HolderService().getW3cCredentials(agentReq, {
+      types: 'Degree',
+      page: 1,
+      pageSize: 10,
+    })
+    expect(degrees.data).toHaveLength(1)
+    const v2Repository = resolve.mock.results.find((result) => result.value.findById)?.value
+    expect(v2Repository.findByQuery).toHaveBeenCalledWith(undefined, { types: 'Degree' })
 
     const byCredentialType: any = await new HolderService().getW3cCredentials(agentReq, {
       credentialType: 'student',

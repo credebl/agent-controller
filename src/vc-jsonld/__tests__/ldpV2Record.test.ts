@@ -2,7 +2,7 @@ jest.mock('@credo-ts/core', () => ({
   asArray: (value: unknown) => (value === undefined ? [] : Array.isArray(value) ? value : [value]),
 }))
 
-import { getVcdm2SubjectIds, isVcdm2JsonLdCredential } from '../ldpV2Record'
+import { getVcdm2SubjectIds, hasDataIntegrityProof, isVcdm2JsonLdCredential } from '../ldpV2Record'
 
 describe('isVcdm2JsonLdCredential', () => {
   it('is true when the VCDM 2.0 context comes first', () => {
@@ -35,5 +35,23 @@ describe('getVcdm2SubjectIds', () => {
   it('returns no ids when there is none', () => {
     expect(getVcdm2SubjectIds([{ credentialSubject: {} }])).toEqual([[]])
     expect(getVcdm2SubjectIds(undefined)).toEqual([])
+  })
+})
+
+describe('hasDataIntegrityProof', () => {
+  it('is true when every proof is a DataIntegrityProof', () => {
+    expect(hasDataIntegrityProof({ proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022' } })).toBe(true)
+    expect(hasDataIntegrityProof({ proof: [{ type: 'DataIntegrityProof' }, { type: 'DataIntegrityProof' }] })).toBe(
+      true,
+    )
+  })
+
+  it('is false for legacy signature suites, mixed or missing proofs, and non-objects', () => {
+    expect(hasDataIntegrityProof({ proof: { type: 'Ed25519Signature2020' } })).toBe(false)
+    expect(hasDataIntegrityProof({ proof: [{ type: 'DataIntegrityProof' }, { type: 'Ed25519Signature2018' }] })).toBe(
+      false,
+    )
+    expect(hasDataIntegrityProof({})).toBe(false)
+    expect(hasDataIntegrityProof('x')).toBe(false)
   })
 })
