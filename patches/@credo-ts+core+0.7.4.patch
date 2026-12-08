@@ -177,6 +177,23 @@ index 80d0fb3..a122a1f 100644
  	if (header?.x5c) {
  		if (!Array.isArray(header.x5c)) throw new SdJwtVcError("Invalid x5c header in credential. Not an array.");
  		if (header.x5c.length === 0) throw new SdJwtVcError("Invalid x5c header in credential. Empty array.");
+diff --git a/node_modules/@credo-ts/core/build/modules/vc/linked-data-proofs/W3cJsonLdCredentialService.mjs b/node_modules/@credo-ts/core/build/modules/vc/linked-data-proofs/W3cJsonLdCredentialService.mjs
+index 435a344..1585ba9 100644
+--- a/node_modules/@credo-ts/core/build/modules/vc/linked-data-proofs/W3cJsonLdCredentialService.mjs
++++ b/node_modules/@credo-ts/core/build/modules/vc/linked-data-proofs/W3cJsonLdCredentialService.mjs
+@@ -165,7 +165,11 @@ let W3cJsonLdCredentialService = class W3cJsonLdCredentialService {
+ 				suite: allSuites,
+ 				challenge: options.challenge,
+ 				domain: options.domain,
+-				documentLoader: this.jsonLdModuleConfig.documentLoader(agentContext)
++				documentLoader: this.jsonLdModuleConfig.documentLoader(agentContext),
++				checkStatus: ({ credential }) => {
++					if ((options.verifyCredentialStatus ?? true) && "credentialStatus" in credential) throw new CredoError("Verifying credential status for JSON-LD credentials is currently not supported");
++					return { verified: true };
++				}
+ 			};
+ 			if (options.purpose) verifyOptions.presentationPurpose = options.purpose;
+ 			const result = await vc_adapter_default.verify(verifyOptions);
 diff --git a/node_modules/@credo-ts/core/build/modules/vc/models/credential/W3cCredential.mjs b/node_modules/@credo-ts/core/build/modules/vc/models/credential/W3cCredential.mjs
 index 5d00447..1ac877e 100644
 --- a/node_modules/@credo-ts/core/build/modules/vc/models/credential/W3cCredential.mjs

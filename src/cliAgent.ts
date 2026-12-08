@@ -81,6 +81,7 @@ import {
   getX509CertsByClientToken,
   getX509CertsByUrl,
 } from './utils/oid4vc-agent'
+import { verifyW3cPresentationStatus } from './utils/w3cPresentationStatus'
 
 export type Transports = 'ws' | 'http'
 export type InboundTransport = {
@@ -303,6 +304,9 @@ const getModules = (
             : `${requireEnv('AGENT_HTTP_URL')}/oid4vp`,
         // app: openId4VpApp,
         authorizationRequestExpirationInSeconds: Number(process.env.OID4VP_AUTH_REQUEST_PROOF_REQUEST_EXPIRY) || 3600,
+        // Credo does not read Bitstring Status Lists: without this a revoked W3C VC verifies, and a
+        // jwt_vc_json(-ld) or VCDM 1.1 ldp_vc with any credentialStatus always fails.
+        verifyW3cCredentialStatus: verifyW3cPresentationStatus,
       },
     }),
     openId4VcHolderModule: new OpenId4VcHolderModule(),

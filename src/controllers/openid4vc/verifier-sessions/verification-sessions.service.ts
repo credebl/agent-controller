@@ -1,5 +1,3 @@
-import type { JsonObject } from '@credo-ts/core'
-
 import {
   JsonTransformer,
   Mdoc,
@@ -20,6 +18,7 @@ import { injectable } from 'tsyringe'
 import { SignerMethod } from '../../../enums'
 import { verifyBitstringStatus } from '../../../utils/bitstringStatusVerifier'
 import { assertDcqlLdpVcTypeValuesExpanded } from '../../../utils/dcql'
+import { extractPresentationCredentials } from '../../../utils/w3cPresentationStatus'
 import {
   CreateAuthorizationRequest,
   OpenId4VCDCQLVerificationSessionRecord,
@@ -291,7 +290,7 @@ export class VerificationSessionsService {
 
     const results = await Promise.all(
       presentations.map(async (presentation, presentationIndex) => {
-        const credentials = this.extractPresentationCredentials(presentation)
+        const credentials = extractPresentationCredentials(presentation)
         const credentialResults = await Promise.all(
           credentials.map(async (credential, credentialIndex) => ({
             credentialIndex,
@@ -309,38 +308,5 @@ export class VerificationSessionsService {
       verified: credentials.every((credential) => credential.verified),
       presentations: results,
     }
-  }
-
-  private extractPresentationCredentials(presentation: any): Array<JsonObject | string> {
-    const raw =
-      presentation?.verifiableCredential ??
-      presentation?.presentation?.verifiableCredential ??
-      presentation?.toJson?.()?.verifiableCredential
-
-    let credentials: unknown[]
-    if (Array.isArray(raw)) {
-      credentials = raw
-    } else if (raw) {
-      credentials = [raw]
-    } else {
-      credentials = []
-    }
-    return credentials
-      .map((credential: any) => {
-        if (typeof credential === 'string') {
-          return credential
-        }
-        if (typeof credential?.serializedJwt === 'string') {
-          return credential.serializedJwt
-        }
-        if (typeof credential?.encoded === 'string') {
-          return credential.encoded
-        }
-        if (typeof credential?.toJson === 'function') {
-          return credential.toJson() as JsonObject
-        }
-        return credential && typeof credential === 'object' ? (credential as JsonObject) : undefined
-      })
-      .filter((credential: JsonObject | string | undefined): credential is JsonObject | string => Boolean(credential))
   }
 }
