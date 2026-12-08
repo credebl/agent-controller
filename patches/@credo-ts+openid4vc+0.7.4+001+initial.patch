@@ -744,6 +744,104 @@ index 0000000..b2e3cd4
 +
 +//# sourceMappingURL=issuanceSessionLock.mjs.map
 \ No newline at end of file
+diff --git a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VcVerifierModuleConfig.d.mts b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VcVerifierModuleConfig.d.mts
+index e08d87c..30d24de 100644
+--- a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VcVerifierModuleConfig.d.mts
++++ b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VcVerifierModuleConfig.d.mts
+@@ -1,4 +1,6 @@
+ import { Express } from "express";
++import { AgentContext } from "@credo-ts/core";
++import { OpenId4VcVerificationSessionRecord } from "./repository/OpenId4VcVerificationSessionRecord.mjs";
+ //#region src/openid4vc-verifier/OpenId4VcVerifierModuleConfig.d.ts
+ export interface InternalOpenId4VcVerifierModuleConfigOptions {
+   /**
+@@ -28,6 +30,22 @@ export interface InternalOpenId4VcVerifierModuleConfigOptions {
+      */
+     authorizationRequest?: string;
+   };
++  /**
++   * Checks the status (e.g. a BitstringStatusListEntry) of the W3C credentials in a presentation
++   * (`jwt_vc_json`, `jwt_vc_json-ld`, `ldp_vc`, W3C SD-JWT). Called after the presentation and its
++   * credentials verified; `verified: false` fails the presentation with `reason`.
++   *
++   * When set, credo's own W3C VCDM 1.1 status check (which rejects any credential that has a
++   * `credentialStatus`) is turned off: this hook owns status checking for those credentials.
++   */
++  verifyW3cCredentialStatus?: (agentContext: AgentContext, options: {
++    presentation: unknown;
++    format: string;
++    verificationSession: OpenId4VcVerificationSessionRecord;
++  }) => Promise<{
++    verified: boolean;
++    reason?: string;
++  }>;
+ }
+ export declare class OpenId4VcVerifierModuleConfig {
+   private options;
+@@ -48,6 +66,10 @@ export declare class OpenId4VcVerifierModuleConfig {
+    * @default 300
+    */
+   get authorizationRequestExpiresInSeconds(): number;
++  /**
++   * Checks the status of the W3C credentials in a presentation (see the option's documentation).
++   */
++  get verifyW3cCredentialStatus(): InternalOpenId4VcVerifierModuleConfigOptions["verifyW3cCredentialStatus"];
+ }
+ //#endregion
+ //# sourceMappingURL=OpenId4VcVerifierModuleConfig.d.mts.map
+\ No newline at end of file
+diff --git a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VcVerifierModuleConfig.mjs b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VcVerifierModuleConfig.mjs
+index b3db6a3..8d53f21 100644
+--- a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VcVerifierModuleConfig.mjs
++++ b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VcVerifierModuleConfig.mjs
+@@ -29,6 +29,12 @@ var OpenId4VcVerifierModuleConfig = class {
+ 	get authorizationRequestExpiresInSeconds() {
+ 		return this.options.authorizationRequestExpirationInSeconds ?? 300;
+ 	}
++	/**
++	* Checks the status of the W3C credentials in a presentation (see the option's documentation).
++	*/
++	get verifyW3cCredentialStatus() {
++		return this.options.verifyW3cCredentialStatus;
++	}
+ };
+ //#endregion
+ export { OpenId4VcVerifierModuleConfig };
+diff --git a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
+index 178c328..e5c2ea6 100644
+--- a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
++++ b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
+@@ -675,6 +675,7 @@ let OpenId4VpVerifierService = class OpenId4VpVerifierService {
+ 				verifiablePresentation = W3cJwtVerifiablePresentation.fromSerializedJwt(presentation);
+ 				const verificationResult = await this.w3cCredentialService.verifyPresentation(agentContext, {
+ 					presentation,
++					...this.config.verifyW3cCredentialStatus ? { verifyCredentialStatus: false } : {},
+ 					challenge: options.nonce,
+ 					domain: options.audience,
+ 					trustedIssuers: this.getOid4vpW3cTrustedIssuers(agentContext, options.verificationSession)
+@@ -698,6 +699,7 @@ let OpenId4VpVerifierService = class OpenId4VpVerifierService {
+ 				verifiablePresentation = ldpVp;
+ 				const verificationResult = await this.w3cCredentialService.verifyPresentation(agentContext, {
+ 					presentation: ldpVp,
++					...this.config.verifyW3cCredentialStatus ? { verifyCredentialStatus: false } : {},
+ 					challenge: options.nonce,
+ 					domain: options.audience,
+ 					trustedIssuers: this.getOid4vpW3cTrustedIssuers(agentContext, options.verificationSession)
+@@ -706,6 +708,14 @@ let OpenId4VpVerifierService = class OpenId4VpVerifierService {
+ 				cause = verificationResult.error;
+ 			}
+ 			if (!isValid) throw new CredoError(`Error occurred during verification of presentation.${cause ? ` ${cause.message}` : ""}`, { cause });
++			if (this.config.verifyW3cCredentialStatus && (format === ClaimFormat.JwtVp || format === ClaimFormat.LdpVp || format === ClaimFormat.SdJwtW3cVp)) {
++				const statusResult = await this.config.verifyW3cCredentialStatus(agentContext, {
++					presentation: verifiablePresentation,
++					format,
++					verificationSession: options.verificationSession
++				});
++				if (!statusResult.verified) throw new CredoError(`Credential status check failed.${statusResult.reason ? ` ${statusResult.reason}` : ""}`);
++			}
+ 			return {
+ 				verified: true,
+ 				presentation: verifiablePresentation
 diff --git a/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs b/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs
 index 34b99f1..e809065 100644
 --- a/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs
