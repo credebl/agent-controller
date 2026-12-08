@@ -10,12 +10,13 @@ import {
 import {
   OpenId4VcJwtIssuerDid,
   OpenId4VcVerificationSessionRepository,
-  type OpenId4VcVerificationSessionState,
+  OpenId4VcVerificationSessionState,
 } from '@credo-ts/openid4vc'
 import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
 import { SignerMethod } from '../../../enums'
+import { ConflictError } from '../../../errors/errors'
 import { verifyBitstringStatus } from '../../../utils/bitstringStatusVerifier'
 import { assertDcqlLdpVcTypeValuesExpanded } from '../../../utils/dcql'
 import { extractPresentationCredentials } from '../../../utils/w3cPresentationStatus'
@@ -159,6 +160,7 @@ export class VerificationSessionsService {
     if (!verificationSession) {
       throw new Error(`Verification session with id ${verificationSessionId} not found`)
     }
+    this.assertResponseVerified(verificationSession)
     const verified = await verifier.getVerifiedAuthorizationResponse(verificationSession.id)
     if (!verified) {
       throw new Error(`No verified response found for verification session with id ${verificationSessionId}`)
@@ -308,5 +310,26 @@ export class VerificationSessionsService {
       verified: credentials.every((credential) => credential.verified),
       presentations: results,
     }
+  }
+
+  /**
+   * credo only returns the verified response of a session in the ResponseVerified state and throws a
+   * plain "invalid state" error otherwise, which reaches the client as a 500. Report the session's own
+   * state (and its error, if it failed) as a 409 instead.
+   */
+  private assertResponseVerified(session: {
+    id: string
+    state: OpenId4VcVerificationSessionState
+    errorMessage?: string
+  }): void {
+    if (session.state === OpenId4VcVerificationSessionState.ResponseVerified) {
+      return
+    }
+    if (session.state === OpenId4VcVerificationSessionState.Error) {
+      throw new ConflictError(
+        `Verification session ${session.id} failed: ${session.errorMessage ?? 'no error message recorded'}`,
+      )
+    }
+    throw new ConflictError(`Verification session ${session.id} has no verified response yet (state: ${session.state})`)
   }
 }

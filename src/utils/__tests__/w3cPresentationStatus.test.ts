@@ -1,11 +1,12 @@
-import { verifyBitstringStatus } from '../src/utils/bitstringStatusVerifier'
-import { extractPresentationCredentials, verifyW3cPresentationStatus } from '../src/utils/w3cPresentationStatus'
+import { verifyBitstringStatus } from '../bitstringStatusVerifier'
+import { extractPresentationCredentials, verifyW3cPresentationStatus } from '../w3cPresentationStatus'
 
-jest.mock('../src/utils/bitstringStatusVerifier', () => ({
+jest.mock('../bitstringStatusVerifier', () => ({
   verifyBitstringStatus: jest.fn(),
 }))
 
 const verifyMock = verifyBitstringStatus as jest.Mock
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const agentContext = { config: { logger: { info: jest.fn() } } } as any
 const LIST = 'https://status.example/status-lists/list-1'
 
@@ -21,9 +22,7 @@ describe('extractPresentationCredentials', () => {
         presentation: { verifiableCredential: [{ serializedJwt: 'h.p.s' }, { toJson: () => credential('b') }] },
       }),
     ).toEqual(['h.p.s', credential('b')])
-    expect(extractPresentationCredentials({ toJson: () => ({ verifiableCredential: ['x.y.z'] }) })).toEqual([
-      'x.y.z',
-    ])
+    expect(extractPresentationCredentials({ toJson: () => ({ verifiableCredential: ['x.y.z'] }) })).toEqual(['x.y.z'])
     expect(
       extractPresentationCredentials({ securedPresentation: { verifiableCredential: [credential('v2')] } }),
     ).toEqual([credential('v2')])
@@ -47,16 +46,14 @@ describe('verifyW3cPresentationStatus', () => {
   })
 
   it('fails a revoked credential and names the list and index', async () => {
-    verifyMock
-      .mockResolvedValueOnce({ checked: true, revoked: false, verified: true })
-      .mockResolvedValueOnce({
-        checked: true,
-        revoked: true,
-        verified: true,
-        statusPurpose: 'revocation',
-        statusListUri: LIST,
-        statusListIndex: 42,
-      })
+    verifyMock.mockResolvedValueOnce({ checked: true, revoked: false, verified: true }).mockResolvedValueOnce({
+      checked: true,
+      revoked: true,
+      verified: true,
+      statusPurpose: 'revocation',
+      statusListUri: LIST,
+      statusListIndex: 42,
+    })
     const result = await verifyW3cPresentationStatus(agentContext, {
       presentation: { verifiableCredential: [credential('a'), credential('b')] },
     })

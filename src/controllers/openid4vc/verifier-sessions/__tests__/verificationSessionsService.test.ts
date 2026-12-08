@@ -1,5 +1,6 @@
-import { VerificationSessionsService } from '../src/controllers/openid4vc/verifier-sessions/verification-sessions.service'
-import { verifyBitstringStatus } from '../src/utils/bitstringStatusVerifier'
+import { ConflictError } from '../../../../errors/errors'
+import { verifyBitstringStatus } from '../../../../utils/bitstringStatusVerifier'
+import { VerificationSessionsService } from '../verification-sessions.service'
 
 jest.mock('@credo-ts/core', () => ({
   JsonTransformer: {},
@@ -14,14 +15,19 @@ jest.mock('@credo-ts/core', () => ({
 jest.mock('@credo-ts/openid4vc', () => ({
   OpenId4VcJwtIssuerDid: class OpenId4VcJwtIssuerDid {},
   OpenId4VcVerificationSessionRepository: class OpenId4VcVerificationSessionRepository {},
-  OpenId4VcVerificationSessionState: {},
+  OpenId4VcVerificationSessionState: {
+    RequestCreated: 'RequestCreated',
+    RequestUriRetrieved: 'RequestUriRetrieved',
+    ResponseVerified: 'ResponseVerified',
+    Error: 'Error',
+  },
 }))
 
 jest.mock('tsyringe', () => ({
   injectable: () => (target: unknown) => target,
 }))
 
-jest.mock('../src/utils/bitstringStatusVerifier', () => ({
+jest.mock('../../../../utils/bitstringStatusVerifier', () => ({
   verifyBitstringStatus: jest.fn(),
 }))
 
@@ -205,5 +211,28 @@ describe('VerificationSessionsService.getVerifiedAuthorizationResponse', () => {
     const response = await service.getVerifiedAuthorizationResponse(request, 'session-1')
 
     expect(response.revocation).toEqual(storedRevocation)
+  })
+
+  it('reports a failed session as 409 with its error instead of asking credo', async () => {
+    const session = Object.assign(makeSession(), {
+      state: 'Error',
+      errorMessage: 'Credential status is revocation',
+    })
+    const request = requestReturning({}, session)
+
+    const error = await service.getVerifiedAuthorizationResponse(request, 'session-1').catch((e) => e)
+
+    expect(error).toBeInstanceOf(ConflictError)
+    expect(error.statusCode).toBe(409)
+    expect(error.message).toBe('Verification session session-1 failed: Credential status is revocation')
+    expect(request.agent.modules.openid4vc.verifier.getVerifiedAuthorizationResponse).not.toHaveBeenCalled()
+  })
+
+  it('reports a session without a response as 409', async () => {
+    const request = requestReturning({}, Object.assign(makeSession(), { state: 'RequestCreated' }))
+
+    await expect(service.getVerifiedAuthorizationResponse(request, 'session-1')).rejects.toThrow(
+      new ConflictError('Verification session session-1 has no verified response yet (state: RequestCreated)'),
+    )
   })
 })
