@@ -8,7 +8,10 @@ import {
   StaticTokenAuth,
   type AuthProvider,
 } from '@sovio-id/credo-openbao-kms'
-import { createPrivateKey, createPublicKey, type JsonWebKey } from 'node:crypto'
+import { createPrivateKey, createPublicKey, type webcrypto } from 'node:crypto'
+
+// `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
+type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
 
 /**
  * Optional OpenBao Transit KMS. It is registered after Askar and the Node KMS so neither of those changes behaviour when

@@ -66,7 +66,7 @@ cd agent-controller
 - Node.js version **20 (LTS)** (tested and recommended)
 - [Bun](https://bun.sh) **1.4.5** as the package manager (`bun.lock` is the only lockfile). Bun is not the runtime: the app, jest and the Docker image still run on Node.js
 
-> **Note**: Node.js 20 (LTS) is used in CI and is the recommended version. The Docker image builds and runs on Node.js 22, so newer LTS versions should also work, but thorough testing is recommended before using them.
+> **Note**: Node.js 26.14.0 (LTS) or later is required. CI and the Docker image use Node.js 26.14.0. The post-quantum (ML-DSA) preview needs Node.js 24.7 or later, because it relies on the ML-DSA support in Node's OpenSSL 3.5+ build.
 
 #### Steps
 

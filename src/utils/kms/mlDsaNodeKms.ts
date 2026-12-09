@@ -1,10 +1,13 @@
 import type { AgentContext } from '@credo-ts/core'
 import type { NodeKeyManagementStorage } from '@credo-ts/node'
-import type { JsonWebKey, KeyObject } from 'node:crypto'
+import type { KeyObject, webcrypto } from 'node:crypto'
 
 import { Kms } from '@credo-ts/core'
 import { NodeKeyManagementService } from '@credo-ts/node'
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
+
+// `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
+type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
 
 /**
  * PILOT / SPIKE: ML-DSA (FIPS 204) signatures through the Node KMS backend.

@@ -111,7 +111,7 @@
     "@types/jest": "^29.5.14",
     "@types/jsonwebtoken": "^9.0.9",
     "@types/multer": "^1.4.12",
-    "@types/node": "^20.17.0",
+    "@types/node": "^26.6.11",
     "@types/node-cron": "^3.0.11",
     "@types/node-fetch": "^2.6.4",
     "@types/ref-array-di": "^1.2.8",
@@ -149,6 +149,9 @@
     "@peculiar/asn1-cms": "2.11.1",
     "@peculiar/asn1-x509": "2.11.1",
     "@peculiar/asn1-x509-attr": "2.11.1"
+  },
+  "engines": {
+    "node": ">=26.14.0"
   },
   "trustedDependencies": [
     "@hyperledger/anoncreds-nodejs",

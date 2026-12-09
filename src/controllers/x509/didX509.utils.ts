@@ -1,12 +1,15 @@
 import type { DidX509Policy } from './x509.types'
 import type { AgentContext } from '@credo-ts/core'
-import type { JsonWebKey, KeyObject } from 'node:crypto'
+import type { KeyObject, webcrypto } from 'node:crypto'
 
 import { DidRepository } from '@credo-ts/core'
 import { computeFingerprintAsync, loadPemCertificateChain, loadX509Chain, pctEncode } from '@didx509/core'
 import { createPrivateKey, createPublicKey, X509Certificate as NodeX509Certificate } from 'node:crypto'
 
 import { BadRequestError } from '../../errors'
+
+// `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
+type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
 
 /** Key of the {@link DidRecord} metadata entry that holds the certificate chain a did:x509 is anchored in. */
 export const X509_CHAIN_METADATA_KEY = 'x509chain'
