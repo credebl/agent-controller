@@ -1,7 +1,7 @@
 import type { MlDsaAlgorithm } from '../pqcPreview'
 import type { KeyObject, webcrypto } from 'node:crypto'
 
-import { createPublicKey, verify } from 'node:crypto'
+import { createPrivateKey, createPublicKey, verify } from 'node:crypto'
 
 // `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
 type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
@@ -63,4 +63,26 @@ export function akpPublicJwkFromEncodedKey(alg: MlDsaAlgorithm, encoded: string)
     format: 'jwk',
   }) as unknown as AkpPublicJwk
   return toAkpPublicJwk({ ...jwk, alg })
+}
+
+/** OID arc 2.16.840.1.101.3.4.3.{17,18,19} for id-ml-dsa-44/65/87 (RFC 9881). */
+const ML_DSA_OID_LAST_BYTE: Record<MlDsaAlgorithm, number> = {
+  'ML-DSA-44': 0x11,
+  'ML-DSA-65': 0x12,
+  'ML-DSA-87': 0x13,
+}
+
+/**
+ * Deterministically derives an ML-DSA key pair from a 32 byte seed (FIPS 204 ML-DSA.KeyGen_internal(ξ)) and returns
+ * it as an AKP private JWK. Uses the seed-only PKCS#8 form of RFC 9881, which Node accepts and JWK import does not.
+ */
+export function mlDsaPrivateJwkFromSeed(alg: MlDsaAlgorithm, seed: Uint8Array): AkpPrivateJwk {
+  if (seed.length !== 32) throw new Error(`An ML-DSA seed must be exactly 32 bytes, received ${seed.length}`)
+  const header = Buffer.from(
+    `3034020100300b06096086480165030403${ML_DSA_OID_LAST_BYTE[alg].toString(16)}04228020`,
+    'hex',
+  )
+  const privateKey = createPrivateKey({ key: Buffer.concat([header, seed]), format: 'der', type: 'pkcs8' })
+  const jwk = privateKey.export({ format: 'jwk' }) as unknown as AkpPrivateJwk
+  return { kty: 'AKP', alg, pub: jwk.pub, priv: jwk.priv }
 }

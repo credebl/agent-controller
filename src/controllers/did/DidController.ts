@@ -19,6 +19,7 @@ import {
   SECURITY_ED25519_2020_CONTEXT_URL,
   SECURITY_JWS_CONTEXT_URL,
   VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2018,
+  VERIFICATION_METHOD_TYPE_JSON_WEB_KEY_2020,
   VERIFICATION_METHOD_TYPE_ED25519_VERIFICATION_KEY_2020,
   createPeerDidDocumentFromServices,
   PeerDidNumAlgo,
@@ -71,6 +72,7 @@ import {
   type KeyImportKeyMaterial,
   type KeyImportMethod,
 } from '../../utils/keyImport/session'
+import { mlDsaPrivateJwkFromSeed } from '../../utils/kms/akp'
 import { ASKAR_KMS_BACKEND, needsNodeKms, NODE_KMS_BACKEND, selectKmsBackendForJwk } from '../../utils/kms/backend'
 import { describeDidKms } from '../../utils/kms/didKms'
 import {
@@ -80,6 +82,15 @@ import {
   openBaoBackendForJwk,
   openBaoKeyIdForPrivateJwk,
 } from '../../utils/kms/openBao'
+import {
+  isMlDsaAlgorithm,
+  isNodeMlDsaAvailable,
+  isPqcPreviewEnabled,
+  type MlDsaAlgorithm,
+  type MlDsaKeyType,
+  mlDsaAlgorithmForKeyType,
+  PQC_PREVIEW_DISABLED_MESSAGE,
+} from '../../utils/pqcPreview'
 import { CreateDidResponse, Did, DidRecordExample } from '../examples'
 import {
   DidCreate,
@@ -1073,7 +1084,17 @@ export class DidController extends Controller {
    * JsonWebKey2020 verification method, so it additionally accepts RSA keys. X25519 cannot sign and is therefore not
    * accepted for did:web.
    */
-  private assertImportedKeySupported(method: 'key' | 'web', jwk: { kty: string; crv?: string }): void {
+  private assertImportedKeySupported(method: 'key' | 'web', jwk: { kty: string; crv?: string; alg?: string }): void {
+    if (jwk.kty === 'AKP') {
+      this.assertPqcPreviewEnabled()
+      if (!isMlDsaAlgorithm(jwk.alg)) {
+        throw new BadRequestError(
+          `Unsupported AKP key alg '${jwk.alg}'. Supported are ML-DSA-44, ML-DSA-65 and ML-DSA-87.`,
+        )
+      }
+      return
+    }
+
     const description = jwk.crv ? `${jwk.kty} ${jwk.crv}` : jwk.kty
 
     if (method === 'key') {
@@ -1118,6 +1139,23 @@ export class DidController extends Controller {
     return needsNodeKms(jwk) ? NODE_KMS_BACKEND : undefined
   }
 
+  /** ML-DSA (post-quantum) keys are a preview feature, see `src/utils/pqcPreview.ts`. */
+  private assertPqcPreviewEnabled(): void {
+    if (!isPqcPreviewEnabled()) throw new BadRequestError(PQC_PREVIEW_DISABLED_MESSAGE)
+    if (!isNodeMlDsaAvailable()) {
+      throw new BadRequestError('ML-DSA keys need Node.js 24.7 or later (OpenSSL 3.5+)')
+    }
+  }
+
+  /** An ML-DSA key pair derived from the 32 byte `seed` (FIPS 204 key generation from seed). */
+  private mlDsaPrivateJwkFromSeed(alg: MlDsaAlgorithm, seed: string): Kms.KmsJwkPrivate {
+    const seedBytes = TypedArrayEncoder.fromUtf8String(seed)
+    if (seedBytes.length !== 32) {
+      throw new BadRequestError(`An ML-DSA seed must be exactly 32 bytes, received ${seedBytes.length}`)
+    }
+    return mlDsaPrivateJwkFromSeed(alg, seedBytes) as unknown as Kms.KmsJwkPrivate
+  }
+
   /** The human readable backend name reported to the caller; Askar is implicit and therefore has no backend name. */
   private importedKeyBackendName(method: 'key' | 'web', jwk: { kty: string; crv?: string }): string {
     const backend = this.importedKeyBackend(method, jwk)
@@ -1148,6 +1186,10 @@ export class DidController extends Controller {
 
     if (!didOptions.keyType) {
       throw new BadRequestError('keyType is required')
+    }
+    if (mlDsaAlgorithmForKeyType(didOptions.keyType)) {
+      this.assertPqcPreviewEnabled()
+      return
     }
     if (didOptions.keyType === KeyAlgorithm.Bls12381G2) {
       throw new BadRequestError('didOptions.keyType for type "bls12381g2" has been deprecated')
@@ -1196,16 +1238,18 @@ export class DidController extends Controller {
   private async createKeyDidFromSeed(
     agent: AgentType,
     didOptions: DidCreate,
-    keyType: KeyAlgorithm,
+    keyType: KeyAlgorithm | MlDsaKeyType,
   ): Promise<{ did: string; didDocument: DidDocument }> {
     this.agent.config.logger.info('Creating DID:key with provided seed')
-    const privateJwk = transformPrivateKeyToPrivateJwk({
-      privateKey: TypedArrayEncoder.fromUtf8String(didOptions.seed as string),
-      type: getTypeFromCurve(keyType),
-    }).privateJwk
+    const mlDsaAlgorithm = mlDsaAlgorithmForKeyType(keyType)
+    const privateJwk = mlDsaAlgorithm
+      ? this.mlDsaPrivateJwkFromSeed(mlDsaAlgorithm, didOptions.seed as string)
+      : transformPrivateKeyToPrivateJwk({
+          privateKey: TypedArrayEncoder.fromUtf8String(didOptions.seed as string),
+          type: getTypeFromCurve(keyType as KeyAlgorithm),
+        }).privateJwk
 
-    const openBao = openBaoBackendForDidMethod('key')
-    const backend = openBao && openBaoBackendForJwk(privateJwk) ? openBao : undefined
+    const backend = this.importedKeyBackend('key', privateJwk)
     const { keyId, publicJwk } = await this.importKey(agent, privateJwk, backend)
 
     this.agent.config.logger.info(`This is keyId:::::: ${keyId}`)
@@ -1274,12 +1318,15 @@ export class DidController extends Controller {
 
   private async createKeyDid(
     agent: AgentType,
-    keyType: KeyAlgorithm,
+    keyType: KeyAlgorithm | MlDsaKeyType,
   ): Promise<{ did: string; didDocument: DidDocument | undefined }> {
     this.agent.config.logger.info('Creating DID:key without seed')
-    const type = getTypeFromCurve(keyType)
+    const mlDsaAlgorithm = mlDsaAlgorithmForKeyType(keyType)
+    const type: Kms.KmsCreateKeyType = mlDsaAlgorithm
+      ? { kty: 'AKP', alg: mlDsaAlgorithm }
+      : getTypeFromCurve(keyType as KeyAlgorithm)
     const openBao = openBaoBackendForDidMethod('key')
-    const backend = openBao && openBaoBackendForCreate(type) ? openBao : undefined
+    const backend = openBao && openBaoBackendForCreate(type) ? openBao : mlDsaAlgorithm ? NODE_KMS_BACKEND : undefined
     const { keyId } = await agent.kms.createKey({
       type,
       ...(backend ? { backend } : {}),
@@ -1322,7 +1369,7 @@ export class DidController extends Controller {
 
   public async handleKey(agent: AgentType, didOptions: DidCreate) {
     this.validateDidKeyOptions(didOptions)
-    const keyType = didOptions.keyType as KeyAlgorithm
+    const keyType = didOptions.keyType as KeyAlgorithm | MlDsaKeyType
 
     let did: string
     let didDocument: DidDocument | undefined
@@ -1364,8 +1411,14 @@ export class DidController extends Controller {
         throw new BadRequestError('keyType is required')
       }
 
+      if (mlDsaAlgorithmForKeyType(didOptions.keyType)) {
+        // ML-DSA keys are published as a JsonWebKey2020 (kty AKP) verification method.
+        this.assertPqcPreviewEnabled()
+        return VERIFICATION_METHOD_TYPE_JSON_WEB_KEY_2020
+      }
+
       if (didOptions.keyType !== KeyAlgorithm.Ed25519) {
-        throw new BadRequestError('Only ed25519 key type supported')
+        throw new BadRequestError('Only ed25519 key type supported (or ml-dsa-44/65/87 with PQC_PREVIEW_ENABLED=true)')
       }
     }
 
@@ -1397,17 +1450,20 @@ export class DidController extends Controller {
       privateJwk = this.readImportedPrivateKey(didOptions)
       this.assertImportedKeySupported('web', privateJwk)
     } else {
-      privateJwk = transformPrivateKeyToPrivateJwk({
-        type: {
-          crv: 'Ed25519',
-          kty: 'OKP',
-        },
-        privateKey: TypedArrayEncoder.fromUtf8String(didOptions.seed as string),
-      }).privateJwk
+      const mlDsaAlgorithm = mlDsaAlgorithmForKeyType(didOptions.keyType)
+      privateJwk = mlDsaAlgorithm
+        ? this.mlDsaPrivateJwkFromSeed(mlDsaAlgorithm, didOptions.seed as string)
+        : transformPrivateKeyToPrivateJwk({
+            type: {
+              crv: 'Ed25519',
+              kty: 'OKP',
+            },
+            privateKey: TypedArrayEncoder.fromUtf8String(didOptions.seed as string),
+          }).privateJwk
     }
 
     let backend: string | undefined
-    if (hasImportedKey) {
+    if (hasImportedKey || (privateJwk.kty as string) === 'AKP') {
       backend = this.importedKeyBackend('web', privateJwk)
     } else if (openBaoBackendForDidMethod('web') && openBaoBackendForJwk(privateJwk)) {
       backend = OPENBAO_KMS_BACKEND

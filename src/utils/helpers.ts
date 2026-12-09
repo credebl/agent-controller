@@ -2,11 +2,12 @@ import type { Curve, EcCurve, EcType, OkpCurve, OkpType } from '../controllers/t
 import type { DidDocument, VerificationMethod } from '@credo-ts/core'
 import type { KeyAlgorithm } from '@openwallet-foundation/askar-nodejs'
 
-import { JsonEncoder, JsonTransformer } from '@credo-ts/core'
+import { getPublicJwkFromVerificationMethod, JsonEncoder, JsonTransformer } from '@credo-ts/core'
 import axios from 'axios'
 import { randomBytes } from 'crypto'
 
 import { TRUST_SERVICE_ENV_KEYS, curveToKty, keyAlgorithmToCurve } from './constant'
+import { isMlDsaAlgorithm } from './pqcPreview'
 const TOKEN_EXPIRY_BUFFER_SECONDS = 60
 const tokenCache = new Map<string, { token: string; expiresAt: number }>()
 
@@ -137,6 +138,8 @@ export function getAlgFromVerificationMethod(vm: VerificationMethod): string {
 
   if (vm.type === 'JsonWebKey2020' || vm.type === 'JsonWebKey2024') {
     const jwk = vm.publicKeyJwk as any
+    // PQC preview: ML-DSA keys (kty AKP) carry their algorithm in `alg`.
+    if (jwk?.kty === 'AKP' && isMlDsaAlgorithm(jwk.alg)) return jwk.alg
     if (jwk?.crv === 'P-256') return 'ES256'
     if (jwk?.crv === 'P-384') return 'ES384'
     if (jwk?.crv === 'P-521') return 'ES512'
@@ -145,6 +148,12 @@ export function getAlgFromVerificationMethod(vm: VerificationMethod): string {
 
   if (vm.type === 'EcdsaSecp256k1VerificationKey2019') {
     return 'ES256K'
+  }
+
+  // PQC preview: did:key ML-DSA keys are Multikeys with a base64url ("u") multibase.
+  if (vm.type === 'Multikey' && vm.publicKeyMultibase?.startsWith('u')) {
+    const alg = getPublicJwkFromVerificationMethod(vm).signatureAlgorithm
+    if (isMlDsaAlgorithm(alg)) return alg
   }
 
   return 'EdDSA'

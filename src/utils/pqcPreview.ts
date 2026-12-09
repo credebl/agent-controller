@@ -41,3 +41,15 @@ export function isPqcPreviewEnabled(): boolean {
 
 /** Error text used everywhere an ML-DSA request is refused because the preview is off. */
 export const PQC_PREVIEW_DISABLED_MESSAGE = `ML-DSA (post-quantum) signatures are a preview feature. Set ${PQC_PREVIEW_ENV}=true to enable them.`
+
+/** REST `keyType` values for ML-DSA keys, next to Askar's `ed25519`, `p256`, ... */
+export const ML_DSA_KEY_TYPES = {
+  'ml-dsa-44': 'ML-DSA-44',
+  'ml-dsa-65': 'ML-DSA-65',
+  'ml-dsa-87': 'ML-DSA-87',
+} as const satisfies Record<string, MlDsaAlgorithm>
+export type MlDsaKeyType = keyof typeof ML_DSA_KEY_TYPES
+
+export function mlDsaAlgorithmForKeyType(keyType: unknown): MlDsaAlgorithm | undefined {
+  return typeof keyType === 'string' ? ML_DSA_KEY_TYPES[keyType as MlDsaKeyType] : undefined
+}
