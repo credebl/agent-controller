@@ -1,3 +1,5 @@
+import type { KeyObject } from 'node:crypto'
+
 import { generateKeyPairSync, sign } from 'node:crypto'
 
 import { akpPublicJwkFromEncodedKey, isAkpJwk, mlDsaPrivateJwkFromSeed, toAkpPublicJwk, verifyMlDsa } from '../kms/akp'
@@ -61,8 +63,8 @@ describeIfMlDsa('AKP (ML-DSA) key helpers', () => {
 
   it('verifies a signature made by node:crypto and rejects a tampered one', () => {
     const { privateKey, publicKey } = generateKeyPairSync('ml-dsa-44' as never) as unknown as {
-      privateKey: import('node:crypto').KeyObject
-      publicKey: import('node:crypto').KeyObject
+      privateKey: KeyObject
+      publicKey: KeyObject
     }
     const jwk = toAkpPublicJwk(publicKey.export({ format: 'jwk' }) as never)
     expect(isAkpJwk(jwk)).toBe(true)
@@ -74,7 +76,7 @@ describeIfMlDsa('AKP (ML-DSA) key helpers', () => {
 
   it('reads a public key exported as PEM or DER SPKI (OpenBao Transit)', () => {
     const { publicKey } = generateKeyPairSync('ml-dsa-87' as never) as unknown as {
-      publicKey: import('node:crypto').KeyObject
+      publicKey: KeyObject
     }
     const expected = (publicKey.export({ format: 'jwk' }) as { pub: string }).pub
     const pem = publicKey.export({ format: 'pem', type: 'spki' }) as string
