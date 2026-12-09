@@ -19,10 +19,10 @@ export interface KmsBackendSelection {
 
 /**
  * Askar handles EC / OKP (and oct) keys. RSA and EC P-521 are routed to the Node KMS because Askar cannot store or
- * sign with them.
+ * sign with them. PILOT: so are ML-DSA (`AKP`) keys, which only the Node KMS can hold in this Credo version.
  */
 export function needsNodeKms(key: { kty: string; crv?: string }): boolean {
-  return key.kty === 'RSA' || (key.kty === 'EC' && key.crv === 'P-521')
+  return key.kty === 'RSA' || key.kty === 'AKP' || (key.kty === 'EC' && key.crv === 'P-521')
 }
 
 /**

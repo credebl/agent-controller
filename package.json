@@ -36,6 +36,7 @@
     "test": "jest",
     "test:vc-jsonld": "node -r ts-node/register/transpile-only tests/v2-jsonld.smoke.ts",
     "test:v1-status-roundtrip": "node -r ts-node/register/transpile-only tests/v1-bitstring-roundtrip.smoke.ts",
+    "test:mldsa-node-kms": "node -r ts-node/register/transpile-only tests/mldsa-node-kms.smoke.ts",
     "test:bitstring-status-list": "node -r ts-node/register/transpile-only tests/bitstring-status-list.integration.ts",
     "test:integration": "OPENBAO_INTEGRATION=1 jest --config jest.integration.config.ts --runInBand",
     "test:no-indy": "bun run build && NO_INDY_LEDGER_INTEGRATION=1 jest --config jest.integration.config.ts --runInBand e2e/no-indy-ledger",
