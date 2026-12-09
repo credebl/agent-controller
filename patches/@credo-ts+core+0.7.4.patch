@@ -33,6 +33,60 @@ index 15b71d3..f3fa190 100644
  DcqlService = __decorate([injectable()], DcqlService);
  /**
  * A credential is bound to its holder through a key (`cnf`) or its subject. Verifying a presentation
+diff --git a/node_modules/@credo-ts/core/build/modules/dids/domain/key-type/keyDidMapping.mjs b/node_modules/@credo-ts/core/build/modules/dids/domain/key-type/keyDidMapping.mjs
+index ef34bc2..263f514 100644
+--- a/node_modules/@credo-ts/core/build/modules/dids/domain/key-type/keyDidMapping.mjs
++++ b/node_modules/@credo-ts/core/build/modules/dids/domain/key-type/keyDidMapping.mjs
+@@ -9,8 +9,25 @@ import { keyDidEd25519 } from "./ed25519.mjs";
+ import { keyDidJsonWebKey } from "./keyDidJsonWebKey.mjs";
+ import { keyDidSecp256k1 } from "./secp256k1.mjs";
+ import { keyDidX25519 } from "./x25519.mjs";
++import { MlDsa44PublicJwk, MlDsa65PublicJwk, MlDsa87PublicJwk } from "../../../kms/jwk/kty/akp/akpJwk.mjs";
++import { VERIFICATION_METHOD_TYPE_MULTIKEY, getMultikey } from "../verificationMethod/Multikey.mjs";
++// agent-controller backport (credo-ts PR #3349): ML-DSA keys map to Multikey verification methods only
++const keyDidAkp = {
++	PublicJwkTypes: [
++		MlDsa44PublicJwk,
++		MlDsa65PublicJwk,
++		MlDsa87PublicJwk
++	],
++	supportedVerificationMethodTypes: [VERIFICATION_METHOD_TYPE_MULTIKEY],
++	getVerificationMethods: (did, publicJwk) => [getMultikey({
++		did,
++		publicJwk
++	})],
++	getPublicJwkFromVerificationMethod: (verificationMethod) => getPublicJwkFromMultikey(verificationMethod)
++};
+ //#region src/modules/dids/domain/key-type/keyDidMapping.ts
+ const supportedKeyDids = [
++	keyDidAkp,
+ 	keyDidEd25519,
+ 	keyDidX25519,
+ 	keyDidJsonWebKey,
+diff --git a/node_modules/@credo-ts/core/build/modules/dids/domain/keyDidDocument.mjs b/node_modules/@credo-ts/core/build/modules/dids/domain/keyDidDocument.mjs
+index d490868..a9e85bf 100644
+--- a/node_modules/@credo-ts/core/build/modules/dids/domain/keyDidDocument.mjs
++++ b/node_modules/@credo-ts/core/build/modules/dids/domain/keyDidDocument.mjs
+@@ -16,8 +16,19 @@ import { getX25519KeyAgreementKey2019 } from "./verificationMethod/X25519KeyAgre
+ import "./verificationMethod/index.mjs";
+ import { convertPublicKeyToX25519 } from "./key-type/ed25519.mjs";
+ import { DidDocumentBuilder } from "./DidDocumentBuilder.mjs";
++import { MlDsa44PublicJwk, MlDsa65PublicJwk, MlDsa87PublicJwk } from "../../kms/jwk/kty/akp/akpJwk.mjs";
++import { getMultikey } from "./verificationMethod/Multikey.mjs";
++const SECURITY_MULTIKEY_V1_CONTEXT_URL = "https://w3id.org/security/multikey/v1";
++function getMultikeyDidDocument(did, publicJwk) {
++	const verificationMethod = getMultikey({
++		did,
++		publicJwk
++	});
++	return new DidDocumentBuilder(did).addContext(SECURITY_MULTIKEY_V1_CONTEXT_URL).addVerificationMethod(verificationMethod).addAuthentication(verificationMethod.id).addAssertionMethod(verificationMethod.id).addCapabilityDelegation(verificationMethod.id).addCapabilityInvocation(verificationMethod.id).build();
++}
+ //#region src/modules/dids/domain/keyDidDocument.ts
+ function getDidDocumentForPublicJwk(did, publicJwk) {
++	if (publicJwk.is(MlDsa44PublicJwk, MlDsa65PublicJwk, MlDsa87PublicJwk)) return getMultikeyDidDocument(did, publicJwk);
+ 	if (publicJwk.is(Ed25519PublicJwk)) return getEd25519DidDoc(did, publicJwk);
+ 	if (publicJwk.is(X25519PublicJwk)) return getX25519DidDoc(did, publicJwk);
+ 	if (publicJwk.is(P256PublicJwk) || publicJwk.is(P384PublicJwk) || publicJwk.is(P521PublicJwk) || publicJwk.is(Secp256k1PublicJwk)) return getJsonWebKey2020DidDocument(did, publicJwk);
 diff --git a/node_modules/@credo-ts/core/build/modules/dif-presentation-exchange/DifPresentationExchangeService.mjs b/node_modules/@credo-ts/core/build/modules/dif-presentation-exchange/DifPresentationExchangeService.mjs
 index 3367607..716e2c8 100644
 --- a/node_modules/@credo-ts/core/build/modules/dif-presentation-exchange/DifPresentationExchangeService.mjs
@@ -62,6 +116,354 @@ index 3367607..716e2c8 100644
  DifPresentationExchangeService = __decorate([injectable(), __decorateMetadata("design:paramtypes", [typeof W3cCredentialService === "undefined" ? Object : W3cCredentialService])], DifPresentationExchangeService);
  //#endregion
  export { DifPresentationExchangeService };
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/PublicJwk.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/PublicJwk.mjs
+index 3ddfa94..f607515 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/jwk/PublicJwk.mjs
++++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/PublicJwk.mjs
+@@ -17,6 +17,7 @@ import { X25519PublicJwk } from "./kty/okp/X25519PublicJwk.mjs";
+ import { Ed25519PublicJwk } from "./kty/okp/Ed25519PublicJwk.mjs";
+ import { RsaPublicJwk } from "./kty/rsa/RsaPublicJwk.mjs";
+ import "./kty/index.mjs";
++import { MlDsa44PublicJwk, MlDsa65PublicJwk, MlDsa87PublicJwk, akpPublicJwkInstance } from "./kty/akp/akpJwk.mjs";
+ import { legacyKeyIdFromPublicJwk } from "../legacy.mjs";
+ import { calculateJwkThumbprint } from "./jwkThumbprint.mjs";
+ //#region src/modules/kms/jwk/PublicJwk.ts
+@@ -27,7 +28,10 @@ const SupportedPublicJwks = [
+ 	P521PublicJwk,
+ 	RsaPublicJwk,
+ 	Secp256k1PublicJwk,
+-	X25519PublicJwk
++	X25519PublicJwk,
++	MlDsa44PublicJwk,
++	MlDsa65PublicJwk,
++	MlDsa87PublicJwk
+ ];
+ var PublicJwk = class PublicJwk {
+ 	constructor(jwk) {
+@@ -37,7 +41,8 @@ var PublicJwk = class PublicJwk {
+ 		const publicJwk = publicJwkFromPrivateJwk(zParseWithErrorHandling(zKmsJwkPublic, jwkJson, "jwk is not a valid jwk"));
+ 		assertJwkAsymmetric(publicJwk);
+ 		let jwkInstance;
+-		if (publicJwk.kty === "RSA") jwkInstance = new RsaPublicJwk(publicJwk);
++		if (publicJwk.kty === "AKP") jwkInstance = akpPublicJwkInstance(publicJwk);
++		else if (publicJwk.kty === "RSA") jwkInstance = new RsaPublicJwk(publicJwk);
+ 		else if (publicJwk.kty === "EC") {
+ 			if (publicJwk.crv === "P-256") jwkInstance = new P256PublicJwk({
+ 				...publicJwk,
+@@ -187,17 +192,19 @@ var PublicJwk = class PublicJwk {
+ 	get fingerprint() {
+ 		const prefixBytes = VarintEncoder.encode(this.jwk.multicodecPrefix);
+ 		const prefixedPublicKey = new Uint8Array([...prefixBytes, ...this.jwk.multicodec]);
+-		return `z${TypedArrayEncoder.toBase58(prefixedPublicKey)}`;
++		return MultiBaseEncoder.encode(prefixedPublicKey, this.JwkClass.multibaseEncoding ?? "base58btc");
+ 	}
+ 	/**
+ 	* Create a jwk instance based on a Base58 multibase encoded multicodec key
+ 	*/
+ 	static fromFingerprint(fingerprint) {
+-		const { data } = MultiBaseEncoder.decode(fingerprint);
++		const { data, baseName } = MultiBaseEncoder.decode(fingerprint);
+ 		const [code, byteLength] = VarintEncoder.decode(data);
+ 		const publicKey = data.slice(byteLength);
+ 		const PublicJwkClass = SupportedPublicJwks.find((JwkClass) => JwkClass.multicodecPrefix === code);
+ 		if (!PublicJwkClass) throw new KeyManagementError(`Unsupported multicodec public key with prefix '${code}'`);
++		const expectedBaseName = PublicJwkClass.multibaseEncoding ?? "base58btc";
++		if (baseName !== expectedBaseName) throw new KeyManagementError(`Expected ${expectedBaseName} multibase for multicodec public key with prefix '${code}', found ${baseName}`);
+ 		const jwk = PublicJwkClass.fromMulticodec(publicKey);
+ 		return new PublicJwk(jwk);
+ 	}
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/alg/signing.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/alg/signing.mjs
+index 8b954e0..da6df48 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/jwk/alg/signing.mjs
++++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/alg/signing.mjs
+@@ -22,6 +22,7 @@ function assertAllowedSigningAlgForKey(jwk, algorithm) {
+ 	}
+ }
+ function supportedSigningAlgsForKey(jwk) {
++	if (jwk.kty === "AKP") return ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"].includes(jwk.alg) ? [jwk.alg] : [];
+ 	if (jwk.kty === "EC" || jwk.kty === "OKP") switch (jwk.crv) {
+ 		case "secp256k1": return ["ES256K"];
+ 		case "P-256": return ["ES256"];
+@@ -55,6 +56,10 @@ function supportedSigningAlgsForKey(jwk) {
+ 	return [];
+ }
+ function createKeyTypeForSigningAlgorithm(algorithm) {
++	if (algorithm === "ML-DSA-44" || algorithm === "ML-DSA-65" || algorithm === "ML-DSA-87") return {
++		kty: "AKP",
++		alg: algorithm
++	};
+ 	if (algorithm === "ES256") return {
+ 		kty: "EC",
+ 		crv: "P-256"
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/equals.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/equals.mjs
+index 7460f43..b171e5a 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/jwk/equals.mjs
++++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/equals.mjs
+@@ -10,6 +10,7 @@ function asymmetricJwkKeyTypeMatches(first, second) {
+ 	if (first.kty === "EC" && second.kty === "EC") return first.crv === second.crv;
+ 	if (first.kty === "OKP" && second.kty === "OKP") return first.crv === second.crv;
+ 	if (first.kty === "RSA" && second.kty === "RSA") return true;
++	if (first.kty === "AKP" && second.kty === "AKP") return first.alg === second.alg;
+ 	return false;
+ }
+ /**
+@@ -28,6 +29,7 @@ function asymmetricPublicJwkMatches(first, second) {
+ 	if (first.kty === "EC" && second.kty === "EC") return first.x === second.x && first.y === second.y;
+ 	if (first.kty === "OKP" && second.kty === "OKP") return first.x === second.x;
+ 	if (first.kty === "RSA" && second.kty === "RSA") return first.n === second.n && first.e === second.e;
++	if (first.kty === "AKP" && second.kty === "AKP") return first.pub === second.pub;
+ 	return false;
+ }
+ //#endregion
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/humanDescription.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/humanDescription.mjs
+index aea36a5..0163377 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/jwk/humanDescription.mjs
++++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/humanDescription.mjs
+@@ -13,6 +13,7 @@ function getJwkHumanDescription(jwk) {
+ 	if (jwk.kty === "EC" || jwk.kty === "OKP") return `${jwk.kty} key with crv '${jwk.crv}'`;
+ 	if (jwk.kty === "RSA") return `RSA key with bit length ${TypedArrayEncoder.fromBase64Url(jwk.n).length * 8}`;
+ 	if (jwk.kty === "oct") return "oct key";
++	if (jwk.kty === "AKP") return `AKP key with alg '${jwk.alg}'`;
+ 	return `'${jwk.kty}' key'`;
+ }
+ //#endregion
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.d.mts b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.d.mts
+index e333c3e..3c4ceb8 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.d.mts
++++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.d.mts
+@@ -15,6 +15,9 @@ export declare const KnownJwaSignatureAlgorithms: {
+   readonly PS512: "PS512";
+   readonly EdDSA: "EdDSA";
+   readonly Ed25519: "Ed25519";
++  readonly "ML-DSA-44": "ML-DSA-44";
++  readonly "ML-DSA-65": "ML-DSA-65";
++  readonly "ML-DSA-87": "ML-DSA-87";
+   readonly ES256K: "ES256K";
+ };
+ export declare const zKnownJwaSignatureAlgorithm: z$1.ZodEnum<{
+@@ -32,6 +35,9 @@ export declare const zKnownJwaSignatureAlgorithm: z$1.ZodEnum<{
+   PS384: "PS384";
+   PS512: "PS512";
+   EdDSA: "EdDSA";
++  "ML-DSA-44": "ML-DSA-44";
++  "ML-DSA-65": "ML-DSA-65";
++  "ML-DSA-87": "ML-DSA-87";
+   ES256K: "ES256K";
+ }>;
+ export type KnownJwaSignatureAlgorithm = z$1.output<typeof zKnownJwaSignatureAlgorithm>;
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.mjs
+index 04eaa52..c74dd51 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.mjs
++++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.mjs
+@@ -18,6 +18,9 @@ const KnownJwaSignatureAlgorithms = {
+ 	PS512: "PS512",
+ 	EdDSA: "EdDSA",
+ 	Ed25519: "Ed25519",
++	"ML-DSA-44": "ML-DSA-44",
++	"ML-DSA-65": "ML-DSA-65",
++	"ML-DSA-87": "ML-DSA-87",
+ 	ES256K: "ES256K"
+ };
+ const zKnownJwaSignatureAlgorithm = z$1.enum(recordToUnion(KnownJwaSignatureAlgorithms));
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwkThumbprint.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwkThumbprint.mjs
+index c22d381..3d70e8b 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwkThumbprint.mjs
++++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwkThumbprint.mjs
+@@ -5,6 +5,12 @@ import { zParseWithErrorHandling } from "../../../utils/zod.mjs";
+ import { zKmsJwkPublic } from "./knownJwk.mjs";
+ //#region src/modules/kms/jwk/jwkThumbprint.ts
+ const zJwkThumbprintComponents = zKmsJwkPublic.transform((data) => {
++	// RFC 9964: required members of an AKP key are alg, kty and pub
++	if (data.kty === "AKP") return {
++		alg: data.alg,
++		kty: data.kty,
++		pub: data.pub
++	};
+ 	if (data.kty === "EC") return {
+ 		crv: data.crv,
+ 		kty: data.kty,
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/knownJwk.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/knownJwk.mjs
+index f5935fd..443af0e 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/jwk/knownJwk.mjs
++++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/knownJwk.mjs
+@@ -4,9 +4,11 @@ import { zKmsJwkPrivateEc, zKmsJwkPrivateToPublicEc, zKmsJwkPublicEc } from "./k
+ import { zKmsJwkPrivateOct, zKmsJwkPrivateToPublicOct, zKmsJwkPublicOct } from "./kty/oct/octJwk.mjs";
+ import { zKmsJwkPrivateOkp, zKmsJwkPrivateToPublicOkp, zKmsJwkPublicOkp } from "./kty/okp/okpJwk.mjs";
+ import { zKmsJwkPrivateRsa, zKmsJwkPrivateToPublicRsa, zKmsJwkPublicRsa } from "./kty/rsa/rsaJwk.mjs";
++import { zKmsJwkPrivateAkp, zKmsJwkPrivateToPublicAkp, zKmsJwkPublicAkp } from "./kty/akp/akpJwk.mjs";
+ import { z as z$1 } from "zod";
+ //#region src/modules/kms/jwk/knownJwk.ts
+ const zKmsJwkPublicAsymmetric = z$1.discriminatedUnion("kty", [
++	zKmsJwkPublicAkp,
+ 	zKmsJwkPublicEc,
+ 	zKmsJwkPublicRsa,
+ 	zKmsJwkPublicOkp
+@@ -22,12 +24,14 @@ function assertJwkAsymmetric(jwk, keyId) {
+ }
+ z$1.discriminatedUnion("kty", [zKmsJwkPublicEc, zKmsJwkPublicOkp]);
+ const zKmsJwkPublic = z$1.discriminatedUnion("kty", [
++	zKmsJwkPublicAkp,
+ 	zKmsJwkPublicEc,
+ 	zKmsJwkPublicRsa,
+ 	zKmsJwkPublicOct,
+ 	zKmsJwkPublicOkp
+ ]);
+ const zKmsJwkPrivateToPublic = z$1.discriminatedUnion("kty", [
++	zKmsJwkPrivateToPublicAkp,
+ 	zKmsJwkPrivateToPublicEc,
+ 	zKmsJwkPrivateToPublicRsa,
+ 	zKmsJwkPrivateToPublicOct,
+@@ -35,6 +39,7 @@ const zKmsJwkPrivateToPublic = z$1.discriminatedUnion("kty", [
+ ]).transform((jwk) => Object.fromEntries(Object.entries(jwk).filter(([, value]) => value !== void 0)));
+ z$1.discriminatedUnion("kty", [zKmsJwkPrivateEc, zKmsJwkPrivateOkp]);
+ const zKmsJwkPrivate = z$1.discriminatedUnion("kty", [
++	zKmsJwkPrivateAkp,
+ 	zKmsJwkPrivateEc,
+ 	zKmsJwkPrivateRsa,
+ 	zKmsJwkPrivateOct,
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/kty/akp/akpJwk.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/kty/akp/akpJwk.mjs
+new file mode 100644
+index 0000000..e3ad128
+--- /dev/null
++++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/kty/akp/akpJwk.mjs
+@@ -0,0 +1,81 @@
++import { TypedArrayEncoder } from "../../../../../utils/TypedArrayEncoder.mjs";
++import { zBase64Url, zOptionalToUndefined } from "../../../../../utils/zod.mjs";
++import { KeyManagementError } from "../../../error/KeyManagementError.mjs";
++import { vJwkCommon } from "../../jwk.mjs";
++import { z as z$1 } from "zod";
++//#region agent-controller backport: AKP (RFC 9964) ML-DSA JWKs, adapted from credo-ts PR #3349
++const AKP_ALGS = ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"];
++const zKmsJwkPublicAkp = z$1.object({
++	...vJwkCommon.shape,
++	kty: z$1.literal("AKP"),
++	alg: z$1.enum(AKP_ALGS),
++	pub: zBase64Url,
++	priv: z$1.optional(z$1.undefined())
++});
++const zKmsJwkPrivateToPublicAkp = z$1.object({
++	...zKmsJwkPublicAkp.shape,
++	priv: zOptionalToUndefined(zBase64Url)
++});
++const zKmsJwkPrivateAkp = z$1.object({
++	...zKmsJwkPublicAkp.shape,
++	priv: zBase64Url
++});
++const zKmsCreateKeyTypeAkp = z$1.object({
++	kty: z$1.literal("AKP"),
++	alg: z$1.enum(AKP_ALGS)
++});
++const publicKeyLengths = {
++	"ML-DSA-44": 1312,
++	"ML-DSA-65": 1952,
++	"ML-DSA-87": 2592
++};
++function assertAkpPublicKeyLength(alg, publicKey) {
++	const expected = publicKeyLengths[alg];
++	if (publicKey.length !== expected) throw new KeyManagementError(`Invalid public key length for alg '${alg}': expected ${expected} bytes, received ${publicKey.length}`);
++}
++function createMlDsaPublicJwkClass(alg, multicodecPrefix) {
++	const Klass = class {
++		constructor(jwk) {
++			this.jwk = jwk;
++			this.supportedSignatureAlgorithms = Klass.supportedSignatureAlgorithms;
++			this.supportedEncryptionKeyAgreementAlgorithms = [];
++			this.multicodecPrefix = Klass.multicodecPrefix;
++		}
++		get publicKey() {
++			throw new KeyManagementError("Byte public keys are not supported for AKP JWKs");
++		}
++		get compressedPublicKey() {
++			return null;
++		}
++		get multicodec() {
++			const publicKey = TypedArrayEncoder.fromBase64Url(this.jwk.pub);
++			assertAkpPublicKeyLength(this.jwk.alg, publicKey);
++			return publicKey;
++		}
++		static fromPublicKey() {
++			throw new KeyManagementError("Creating AKP JWKs from byte public keys is not supported");
++		}
++		static fromMulticodec(multicodec) {
++			assertAkpPublicKeyLength(alg, multicodec);
++			return new Klass({ kty: "AKP", alg, pub: TypedArrayEncoder.toBase64Url(multicodec) });
++		}
++	};
++	Object.defineProperty(Klass, "name", { value: `MlDsa${alg.slice(-2)}PublicJwk` });
++	Klass.supportedSignatureAlgorithms = [alg];
++	Klass.multicodecPrefix = multicodecPrefix;
++	// ML-DSA Multikeys use base64url multibase (W3C Quantum-Resistant Cryptosuites)
++	Klass.multibaseEncoding = "base64url";
++	return Klass;
++}
++// Multicodec codes are still "draft" in the multiformats table.
++const MlDsa44PublicJwk = createMlDsaPublicJwkClass("ML-DSA-44", 4624);
++const MlDsa65PublicJwk = createMlDsaPublicJwkClass("ML-DSA-65", 4625);
++const MlDsa87PublicJwk = createMlDsaPublicJwkClass("ML-DSA-87", 4626);
++function akpPublicJwkInstance(jwk) {
++	if (jwk.alg === "ML-DSA-44") return new MlDsa44PublicJwk(jwk);
++	if (jwk.alg === "ML-DSA-65") return new MlDsa65PublicJwk(jwk);
++	if (jwk.alg === "ML-DSA-87") return new MlDsa87PublicJwk(jwk);
++	throw new KeyManagementError(`Unsupported AKP alg '${jwk.alg}'`);
++}
++//#endregion
++export { AKP_ALGS, MlDsa44PublicJwk, MlDsa65PublicJwk, MlDsa87PublicJwk, akpPublicJwkInstance, assertAkpPublicKeyLength, zKmsCreateKeyTypeAkp, zKmsJwkPrivateAkp, zKmsJwkPrivateToPublicAkp, zKmsJwkPublicAkp };
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.d.mts b/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.d.mts
+index cb1d4f4..aef85d4 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.d.mts
++++ b/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.d.mts
+@@ -96,7 +96,12 @@ export declare const zKmsCreateKeyType: z$1.ZodUnion<readonly [z$1.ZodObject<{
+   kty: z$1.ZodLiteral<"oct">;
+   algorithm: z$1.ZodLiteral<"C20P">;
+ }, z$1.core.$strip>], "algorithm">]>;
+-export type KmsCreateKeyType = z$1.output<typeof zKmsCreateKeyType>;
++/** AKP (ML-DSA, RFC 9964) create type, backported by agent-controller patch */
++export interface KmsCreateKeyTypeAkp {
++  kty: "AKP";
++  alg: "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87";
++}
++export type KmsCreateKeyType = z$1.output<typeof zKmsCreateKeyType> | KmsCreateKeyTypeAkp;
+ export interface KmsCreateKeyOptions<Type extends KmsCreateKeyType = KmsCreateKeyType> {
+   /**
+    * The `kid` for the key.
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.mjs b/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.mjs
+index 8bfac38..98a53a3 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.mjs
++++ b/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.mjs
+@@ -4,6 +4,7 @@ import { zKmsJwkPublicOct } from "../jwk/kty/oct/octJwk.mjs";
+ import { zKmsJwkPublicOkp } from "../jwk/kty/okp/okpJwk.mjs";
+ import { zKmsJwkPublicRsa } from "../jwk/kty/rsa/rsaJwk.mjs";
+ import { zKmsKeyId } from "./common.mjs";
++import { zKmsCreateKeyTypeAkp } from "../jwk/kty/akp/akpJwk.mjs";
+ import { z as z$1 } from "zod";
+ //#region src/modules/kms/options/KmsCreateKeyOptions.ts
+ const zKmsCreateKeyTypeEc = zKmsJwkPublicEc.pick({
+@@ -57,11 +58,13 @@ const zKmsCreateKeyTypeOct = z$1.discriminatedUnion("algorithm", [
+ 	})
+ ]);
+ z$1.union([
++	zKmsCreateKeyTypeAkp,
+ 	zKmsCreateKeyTypeEc,
+ 	zKmsCreateKeyTypeOkp,
+ 	zKmsCreateKeyTypeRsa
+ ]);
+ const zKmsCreateKeyType = z$1.union([
++	zKmsCreateKeyTypeAkp,
+ 	zKmsCreateKeyTypeEc,
+ 	zKmsCreateKeyTypeOkp,
+ 	zKmsCreateKeyTypeRsa,
+diff --git a/node_modules/@credo-ts/core/build/modules/kms/options/KmsOperation.mjs b/node_modules/@credo-ts/core/build/modules/kms/options/KmsOperation.mjs
+index 4cbc138..dc23627 100644
+--- a/node_modules/@credo-ts/core/build/modules/kms/options/KmsOperation.mjs
++++ b/node_modules/@credo-ts/core/build/modules/kms/options/KmsOperation.mjs
+@@ -7,6 +7,7 @@ function getKmsOperationHumanDescription(operation) {
+ 	if (operation.operation === "createKey") {
+ 		let base = `'createKey' operation with kty '${operation.type.kty}'`;
+ 		if (operation.type.kty === "EC" || operation.type.kty === "OKP") base += ` and crv '${operation.type.crv}'`;
++		else if (operation.type.kty === "AKP") base += ` and alg '${operation.type.alg}'`;
+ 		else if (operation.type.kty === "RSA") base += ` and bit length '${operation.type.modulusLength}'`;
+ 		else if (operation.type.kty === "oct") {
+ 			base += ` and algorithm '${operation.type.algorithm}'`;
 diff --git a/node_modules/@credo-ts/core/build/modules/sd-jwt-vc/SdJwtVcOptions.d.mts b/node_modules/@credo-ts/core/build/modules/sd-jwt-vc/SdJwtVcOptions.d.mts
 index 4f6db53..bdcf750 100644
 --- a/node_modules/@credo-ts/core/build/modules/sd-jwt-vc/SdJwtVcOptions.d.mts
@@ -225,6 +627,161 @@ index e408f10..737f7c6 100644
  			this.context = options.context ?? ["https://www.w3.org/2018/credentials/v1"];
  			this.type = options.type ?? ["VerifiablePresentation"];
  			this.verifiableCredential = options.verifiableCredential;
+diff --git a/node_modules/@credo-ts/core/build/modules/w3c-di/W3cDataIntegrityModule.mjs b/node_modules/@credo-ts/core/build/modules/w3c-di/W3cDataIntegrityModule.mjs
+index cb4794d..996e29d 100644
+--- a/node_modules/@credo-ts/core/build/modules/w3c-di/W3cDataIntegrityModule.mjs
++++ b/node_modules/@credo-ts/core/build/modules/w3c-di/W3cDataIntegrityModule.mjs
+@@ -3,6 +3,8 @@ import __decorate from "../../_virtual/_@oxc-project_runtime@0.151.0/helpers/esm
+ import { Ed25519PublicJwk } from "../kms/jwk/kty/okp/Ed25519PublicJwk.mjs";
+ import "../kms/jwk/index.mjs";
+ import { EddsaJcs2022Cryptosuite } from "./cryptosuites/eddsa-jcs-2022/EddsaJcs2022Cryptosuite.mjs";
++import { Mldsa44Jcs2024Cryptosuite } from "./cryptosuites/mldsa44-jcs-2024/Mldsa44Jcs2024Cryptosuite.mjs";
++import { MlDsa44PublicJwk } from "../kms/jwk/kty/akp/akpJwk.mjs";
+ import { W3cDataIntegrityCryptosuiteToken } from "./cryptosuites/types.mjs";
+ import { W3cDataIntegrityCryptosuiteRegistry } from "./W3cDataIntegrityCryptosuiteRegistry.mjs";
+ import { W3cDataIntegrityProofService } from "./W3cDataIntegrityProofService.mjs";
+@@ -20,6 +22,12 @@ let W3cDataIntegrityModule = class W3cDataIntegrityModule {
+ 			cryptosuite: "eddsa-jcs-2022",
+ 			supportedPublicJwkTypes: [Ed25519PublicJwk]
+ 		});
++		// agent-controller backport: experimental ML-DSA-44 suite (W3C draft); only used when explicitly requested
++		dependencyManager.registerInstance(W3cDataIntegrityCryptosuiteToken, {
++			cryptosuiteClass: Mldsa44Jcs2024Cryptosuite,
++			cryptosuite: "mldsa44-jcs-2024",
++			supportedPublicJwkTypes: [MlDsa44PublicJwk]
++		});
+ 	}
+ };
+ W3cDataIntegrityModule = __decorate([injectable()], W3cDataIntegrityModule);
+diff --git a/node_modules/@credo-ts/core/build/modules/w3c-di/cryptosuites/mldsa44-jcs-2024/Mldsa44Jcs2024Cryptosuite.mjs b/node_modules/@credo-ts/core/build/modules/w3c-di/cryptosuites/mldsa44-jcs-2024/Mldsa44Jcs2024Cryptosuite.mjs
+new file mode 100644
+index 0000000..9134b09
+--- /dev/null
++++ b/node_modules/@credo-ts/core/build/modules/w3c-di/cryptosuites/mldsa44-jcs-2024/Mldsa44Jcs2024Cryptosuite.mjs
+@@ -0,0 +1,94 @@
++import { asArray } from "../../../../utils/array.mjs";
++import { MultiBaseEncoder } from "../../../../utils/MultiBaseEncoder.mjs";
++import { publicJwkFromVerificationMethodId, publicKeyIdFromVerificationMethodId } from "../../proof-processing/keyUtils.mjs";
++import { isXsdDateTimeStamp } from "../../proof-processing/iso8601Datetime.mjs";
++import { W3cDataIntegrityProcessingError } from "../../W3cDataIntegrityError.mjs";
++import { EddsaJcs2022Cryptosuite } from "../eddsa-jcs-2022/EddsaJcs2022Cryptosuite.mjs";
++//#region agent-controller backport: mldsa44-jcs-2024 (W3C Quantum-Resistant Cryptosuites v1.0, First Public Working Draft)
++// Same JCS transformation and SHA-256 hashing as eddsa-jcs-2022; ML-DSA-44 signature (2420 bytes); base64url ("u")
++// multibase proofValue. Adapted from credo-ts PR #3349. Experimental: the W3C specification is a draft.
++const CRYPTOSUITE = "mldsa44-jcs-2024";
++const ALGORITHM = "ML-DSA-44";
++const SIGNATURE_LENGTH = 2420;
++var Mldsa44Jcs2024Cryptosuite = class extends EddsaJcs2022Cryptosuite {
++	constructor(agentContext) {
++		super(agentContext);
++		this.cryptosuite = CRYPTOSUITE;
++	}
++	async createProof(unsecuredDocument, options) {
++		this.assertProofTypeAndCryptosuite(options, "https://w3id.org/security#PROOF_GENERATION_ERROR", "createProof");
++		const proof = { ...options };
++		if ("@context" in unsecuredDocument) proof["@context"] = unsecuredDocument["@context"];
++		const proofConfig = this.proofConfiguration(proof);
++		const transformedDocument = this.transformation(unsecuredDocument, options);
++		const hashData = this.hashing(transformedDocument, proofConfig);
++		const proofBytes = await this.proofSerialization(hashData, options);
++		return {
++			...proof,
++			proofValue: MultiBaseEncoder.encode(proofBytes, "base64url")
++		};
++	}
++	async verifyProof(input) {
++		const { unsecuredDocument: securedDocument, proof } = input;
++		const unsecuredDocument = { ...securedDocument };
++		const { proofValue, ...proofOptions } = proof;
++		this.assertProofTypeAndCryptosuite(proofOptions, "https://w3id.org/security#PROOF_VERIFICATION_ERROR", "verifyProof");
++		if (typeof proofValue !== "string" || !proofValue.startsWith("u")) return {
++			verified: false,
++			verifiedDocument: null
++		};
++		const proofBytes = MultiBaseEncoder.decode(proofValue).data;
++		if ("@context" in proofOptions) {
++			const proofContext = asArray(proofOptions["@context"]);
++			const documentContext = asArray(unsecuredDocument["@context"]);
++			if (!(documentContext.length >= proofContext.length && proofContext.every((value, index) => documentContext[index] === value))) return {
++				verified: false,
++				verifiedDocument: null
++			};
++			unsecuredDocument["@context"] = proofOptions["@context"];
++		}
++		const transformedDocument = this.transformation(unsecuredDocument, proofOptions);
++		const proofConfig = this.proofConfiguration(proofOptions);
++		const hashData = this.hashing(transformedDocument, proofConfig);
++		const verified = await this.proofVerification(hashData, proofBytes, proofOptions);
++		return {
++			verified,
++			verifiedDocument: verified ? unsecuredDocument : null
++		};
++	}
++	transformation(unsecuredDocument, proofOptions) {
++		this.assertProofTypeAndCryptosuite(proofOptions, "https://w3id.org/security#PROOF_TRANSFORMATION_ERROR", "transformation");
++		return this.canonicalizeJcsStrict(unsecuredDocument);
++	}
++	proofConfiguration(proofOptions) {
++		this.assertProofTypeAndCryptosuite(proofOptions, "https://w3id.org/security#PROOF_GENERATION_ERROR", "proofConfiguration");
++		const proofConfig = { ...proofOptions };
++		if (typeof proofConfig.created === "string" && !isXsdDateTimeStamp(proofConfig.created)) throw new W3cDataIntegrityProcessingError("https://w3id.org/security#PROOF_GENERATION_ERROR", `Proof created must be a valid dateTimeStamp. Received '${proofConfig.created}'`);
++		return this.canonicalizeJcsStrict(proofConfig);
++	}
++	async proofSerialization(hashData, options) {
++		const keyId = await publicKeyIdFromVerificationMethodId(this.agentContext, options.verificationMethod);
++		const proofBytes = (await this.keyManagementApi.sign({
++			keyId,
++			algorithm: ALGORITHM,
++			data: hashData
++		})).signature;
++		if (proofBytes.length !== SIGNATURE_LENGTH) throw new W3cDataIntegrityProcessingError("https://w3id.org/security#PROOF_GENERATION_ERROR", `${ALGORITHM} signature must be exactly ${SIGNATURE_LENGTH} bytes, got ${proofBytes.length}`);
++		return proofBytes;
++	}
++	async proofVerification(hashData, proofBytes, options) {
++		if (proofBytes.length !== SIGNATURE_LENGTH) return false;
++		const publicJwk = await publicJwkFromVerificationMethodId(this.agentContext, options.verificationMethod);
++		return (await this.keyManagementApi.verify({
++			key: { publicJwk: publicJwk.toJson() },
++			algorithm: ALGORITHM,
++			signature: proofBytes,
++			data: hashData
++		})).verified;
++	}
++	assertProofTypeAndCryptosuite(options, errorCode) {
++		if (options.type !== "DataIntegrityProof" || options.cryptosuite !== CRYPTOSUITE) throw new W3cDataIntegrityProcessingError(errorCode, `Proof type must be 'DataIntegrityProof' AND cryptosuite must be '${CRYPTOSUITE}'`);
++	}
++};
++//#endregion
++export { Mldsa44Jcs2024Cryptosuite };
+diff --git a/node_modules/@credo-ts/core/build/utils/MultiBaseEncoder.mjs b/node_modules/@credo-ts/core/build/utils/MultiBaseEncoder.mjs
+index f949fc9..9874742 100644
+--- a/node_modules/@credo-ts/core/build/utils/MultiBaseEncoder.mjs
++++ b/node_modules/@credo-ts/core/build/utils/MultiBaseEncoder.mjs
+@@ -1,10 +1,19 @@
+ import { TypedArrayEncoder } from "./TypedArrayEncoder.mjs";
+ //#region src/utils/MultiBaseEncoder.ts
+-const multibaseEncodingMap = { base58btc: (data) => `z${TypedArrayEncoder.toBase58(data)}` };
+-const multibaseDecodingMap = { z: (data) => ({
+-	data: TypedArrayEncoder.fromBase58(data.substring(1)),
+-	baseName: "base58btc"
+-}) };
++const multibaseEncodingMap = {
++	base58btc: (data) => `z${TypedArrayEncoder.toBase58(data)}`,
++	base64url: (data) => `u${TypedArrayEncoder.toBase64Url(data)}`
++};
++const multibaseDecodingMap = {
++	z: (data) => ({
++		data: TypedArrayEncoder.fromBase58(data.substring(1)),
++		baseName: "base58btc"
++	}),
++	u: (data) => ({
++		data: TypedArrayEncoder.fromBase64Url(data.substring(1)),
++		baseName: "base64url"
++	})
++};
+ var MultiBaseEncoder = class MultiBaseEncoder {
+ 	/**
+ 	*
 diff --git a/node_modules/@credo-ts/core/build/utils/version.d.mts b/node_modules/@credo-ts/core/build/utils/version.d.mts
 index 2f72ef1..c1c682e 100644
 --- a/node_modules/@credo-ts/core/build/utils/version.d.mts
@@ -236,327 +793,3 @@ index 2f72ef1..c1c682e 100644
  //#endregion
  //# sourceMappingURL=version.d.mts.map
 \ No newline at end of file
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/PublicJwk.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/PublicJwk.mjs
-index 3ddfa94..0992963 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/jwk/PublicJwk.mjs
-+++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/PublicJwk.mjs
-@@ -17,6 +17,7 @@ import { X25519PublicJwk } from "./kty/okp/X25519PublicJwk.mjs";
- import { Ed25519PublicJwk } from "./kty/okp/Ed25519PublicJwk.mjs";
- import { RsaPublicJwk } from "./kty/rsa/RsaPublicJwk.mjs";
- import "./kty/index.mjs";
-+import { MlDsa44PublicJwk, MlDsa65PublicJwk, MlDsa87PublicJwk, akpPublicJwkInstance } from "./kty/akp/akpJwk.mjs";
- import { legacyKeyIdFromPublicJwk } from "../legacy.mjs";
- import { calculateJwkThumbprint } from "./jwkThumbprint.mjs";
- //#region src/modules/kms/jwk/PublicJwk.ts
-@@ -27,7 +28,10 @@ const SupportedPublicJwks = [
- 	P521PublicJwk,
- 	RsaPublicJwk,
- 	Secp256k1PublicJwk,
--	X25519PublicJwk
-+	X25519PublicJwk,
-+	MlDsa44PublicJwk,
-+	MlDsa65PublicJwk,
-+	MlDsa87PublicJwk
- ];
- var PublicJwk = class PublicJwk {
- 	constructor(jwk) {
-@@ -37,7 +41,8 @@ var PublicJwk = class PublicJwk {
- 		const publicJwk = publicJwkFromPrivateJwk(zParseWithErrorHandling(zKmsJwkPublic, jwkJson, "jwk is not a valid jwk"));
- 		assertJwkAsymmetric(publicJwk);
- 		let jwkInstance;
--		if (publicJwk.kty === "RSA") jwkInstance = new RsaPublicJwk(publicJwk);
-+		if (publicJwk.kty === "AKP") jwkInstance = akpPublicJwkInstance(publicJwk);
-+		else if (publicJwk.kty === "RSA") jwkInstance = new RsaPublicJwk(publicJwk);
- 		else if (publicJwk.kty === "EC") {
- 			if (publicJwk.crv === "P-256") jwkInstance = new P256PublicJwk({
- 				...publicJwk,
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/alg/signing.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/alg/signing.mjs
-index 8b954e0..da6df48 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/jwk/alg/signing.mjs
-+++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/alg/signing.mjs
-@@ -22,6 +22,7 @@ function assertAllowedSigningAlgForKey(jwk, algorithm) {
- 	}
- }
- function supportedSigningAlgsForKey(jwk) {
-+	if (jwk.kty === "AKP") return ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"].includes(jwk.alg) ? [jwk.alg] : [];
- 	if (jwk.kty === "EC" || jwk.kty === "OKP") switch (jwk.crv) {
- 		case "secp256k1": return ["ES256K"];
- 		case "P-256": return ["ES256"];
-@@ -55,6 +56,10 @@ function supportedSigningAlgsForKey(jwk) {
- 	return [];
- }
- function createKeyTypeForSigningAlgorithm(algorithm) {
-+	if (algorithm === "ML-DSA-44" || algorithm === "ML-DSA-65" || algorithm === "ML-DSA-87") return {
-+		kty: "AKP",
-+		alg: algorithm
-+	};
- 	if (algorithm === "ES256") return {
- 		kty: "EC",
- 		crv: "P-256"
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/equals.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/equals.mjs
-index 7460f43..b171e5a 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/jwk/equals.mjs
-+++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/equals.mjs
-@@ -10,6 +10,7 @@ function asymmetricJwkKeyTypeMatches(first, second) {
- 	if (first.kty === "EC" && second.kty === "EC") return first.crv === second.crv;
- 	if (first.kty === "OKP" && second.kty === "OKP") return first.crv === second.crv;
- 	if (first.kty === "RSA" && second.kty === "RSA") return true;
-+	if (first.kty === "AKP" && second.kty === "AKP") return first.alg === second.alg;
- 	return false;
- }
- /**
-@@ -28,6 +29,7 @@ function asymmetricPublicJwkMatches(first, second) {
- 	if (first.kty === "EC" && second.kty === "EC") return first.x === second.x && first.y === second.y;
- 	if (first.kty === "OKP" && second.kty === "OKP") return first.x === second.x;
- 	if (first.kty === "RSA" && second.kty === "RSA") return first.n === second.n && first.e === second.e;
-+	if (first.kty === "AKP" && second.kty === "AKP") return first.pub === second.pub;
- 	return false;
- }
- //#endregion
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/humanDescription.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/humanDescription.mjs
-index aea36a5..0163377 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/jwk/humanDescription.mjs
-+++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/humanDescription.mjs
-@@ -13,6 +13,7 @@ function getJwkHumanDescription(jwk) {
- 	if (jwk.kty === "EC" || jwk.kty === "OKP") return `${jwk.kty} key with crv '${jwk.crv}'`;
- 	if (jwk.kty === "RSA") return `RSA key with bit length ${TypedArrayEncoder.fromBase64Url(jwk.n).length * 8}`;
- 	if (jwk.kty === "oct") return "oct key";
-+	if (jwk.kty === "AKP") return `AKP key with alg '${jwk.alg}'`;
- 	return `'${jwk.kty}' key'`;
- }
- //#endregion
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.d.mts b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.d.mts
-index e333c3e..3c4ceb8 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.d.mts
-+++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.d.mts
-@@ -15,6 +15,9 @@ export declare const KnownJwaSignatureAlgorithms: {
-   readonly PS512: "PS512";
-   readonly EdDSA: "EdDSA";
-   readonly Ed25519: "Ed25519";
-+  readonly "ML-DSA-44": "ML-DSA-44";
-+  readonly "ML-DSA-65": "ML-DSA-65";
-+  readonly "ML-DSA-87": "ML-DSA-87";
-   readonly ES256K: "ES256K";
- };
- export declare const zKnownJwaSignatureAlgorithm: z$1.ZodEnum<{
-@@ -32,6 +35,9 @@ export declare const zKnownJwaSignatureAlgorithm: z$1.ZodEnum<{
-   PS384: "PS384";
-   PS512: "PS512";
-   EdDSA: "EdDSA";
-+  "ML-DSA-44": "ML-DSA-44";
-+  "ML-DSA-65": "ML-DSA-65";
-+  "ML-DSA-87": "ML-DSA-87";
-   ES256K: "ES256K";
- }>;
- export type KnownJwaSignatureAlgorithm = z$1.output<typeof zKnownJwaSignatureAlgorithm>;
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.mjs
-index 04eaa52..c74dd51 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.mjs
-+++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwa.mjs
-@@ -18,6 +18,9 @@ const KnownJwaSignatureAlgorithms = {
- 	PS512: "PS512",
- 	EdDSA: "EdDSA",
- 	Ed25519: "Ed25519",
-+	"ML-DSA-44": "ML-DSA-44",
-+	"ML-DSA-65": "ML-DSA-65",
-+	"ML-DSA-87": "ML-DSA-87",
- 	ES256K: "ES256K"
- };
- const zKnownJwaSignatureAlgorithm = z$1.enum(recordToUnion(KnownJwaSignatureAlgorithms));
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwkThumbprint.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwkThumbprint.mjs
-index c22d381..3d70e8b 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/jwk/jwkThumbprint.mjs
-+++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/jwkThumbprint.mjs
-@@ -5,6 +5,12 @@ import { zParseWithErrorHandling } from "../../../utils/zod.mjs";
- import { zKmsJwkPublic } from "./knownJwk.mjs";
- //#region src/modules/kms/jwk/jwkThumbprint.ts
- const zJwkThumbprintComponents = zKmsJwkPublic.transform((data) => {
-+	// RFC 9964: required members of an AKP key are alg, kty and pub
-+	if (data.kty === "AKP") return {
-+		alg: data.alg,
-+		kty: data.kty,
-+		pub: data.pub
-+	};
- 	if (data.kty === "EC") return {
- 		crv: data.crv,
- 		kty: data.kty,
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/knownJwk.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/knownJwk.mjs
-index f5935fd..443af0e 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/jwk/knownJwk.mjs
-+++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/knownJwk.mjs
-@@ -4,9 +4,11 @@ import { zKmsJwkPrivateEc, zKmsJwkPrivateToPublicEc, zKmsJwkPublicEc } from "./k
- import { zKmsJwkPrivateOct, zKmsJwkPrivateToPublicOct, zKmsJwkPublicOct } from "./kty/oct/octJwk.mjs";
- import { zKmsJwkPrivateOkp, zKmsJwkPrivateToPublicOkp, zKmsJwkPublicOkp } from "./kty/okp/okpJwk.mjs";
- import { zKmsJwkPrivateRsa, zKmsJwkPrivateToPublicRsa, zKmsJwkPublicRsa } from "./kty/rsa/rsaJwk.mjs";
-+import { zKmsJwkPrivateAkp, zKmsJwkPrivateToPublicAkp, zKmsJwkPublicAkp } from "./kty/akp/akpJwk.mjs";
- import { z as z$1 } from "zod";
- //#region src/modules/kms/jwk/knownJwk.ts
- const zKmsJwkPublicAsymmetric = z$1.discriminatedUnion("kty", [
-+	zKmsJwkPublicAkp,
- 	zKmsJwkPublicEc,
- 	zKmsJwkPublicRsa,
- 	zKmsJwkPublicOkp
-@@ -22,12 +24,14 @@ function assertJwkAsymmetric(jwk, keyId) {
- }
- z$1.discriminatedUnion("kty", [zKmsJwkPublicEc, zKmsJwkPublicOkp]);
- const zKmsJwkPublic = z$1.discriminatedUnion("kty", [
-+	zKmsJwkPublicAkp,
- 	zKmsJwkPublicEc,
- 	zKmsJwkPublicRsa,
- 	zKmsJwkPublicOct,
- 	zKmsJwkPublicOkp
- ]);
- const zKmsJwkPrivateToPublic = z$1.discriminatedUnion("kty", [
-+	zKmsJwkPrivateToPublicAkp,
- 	zKmsJwkPrivateToPublicEc,
- 	zKmsJwkPrivateToPublicRsa,
- 	zKmsJwkPrivateToPublicOct,
-@@ -35,6 +39,7 @@ const zKmsJwkPrivateToPublic = z$1.discriminatedUnion("kty", [
- ]).transform((jwk) => Object.fromEntries(Object.entries(jwk).filter(([, value]) => value !== void 0)));
- z$1.discriminatedUnion("kty", [zKmsJwkPrivateEc, zKmsJwkPrivateOkp]);
- const zKmsJwkPrivate = z$1.discriminatedUnion("kty", [
-+	zKmsJwkPrivateAkp,
- 	zKmsJwkPrivateEc,
- 	zKmsJwkPrivateRsa,
- 	zKmsJwkPrivateOct,
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/jwk/kty/akp/akpJwk.mjs b/node_modules/@credo-ts/core/build/modules/kms/jwk/kty/akp/akpJwk.mjs
-new file mode 100644
-index 0000000..9684ed0
---- /dev/null
-+++ b/node_modules/@credo-ts/core/build/modules/kms/jwk/kty/akp/akpJwk.mjs
-@@ -0,0 +1,79 @@
-+import { TypedArrayEncoder } from "../../../../../utils/TypedArrayEncoder.mjs";
-+import { zBase64Url, zOptionalToUndefined } from "../../../../../utils/zod.mjs";
-+import { KeyManagementError } from "../../../error/KeyManagementError.mjs";
-+import { vJwkCommon } from "../../jwk.mjs";
-+import { z as z$1 } from "zod";
-+//#region agent-controller backport: AKP (RFC 9964) ML-DSA JWKs, adapted from credo-ts PR #3349
-+const AKP_ALGS = ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"];
-+const zKmsJwkPublicAkp = z$1.object({
-+	...vJwkCommon.shape,
-+	kty: z$1.literal("AKP"),
-+	alg: z$1.enum(AKP_ALGS),
-+	pub: zBase64Url,
-+	priv: z$1.optional(z$1.undefined())
-+});
-+const zKmsJwkPrivateToPublicAkp = z$1.object({
-+	...zKmsJwkPublicAkp.shape,
-+	priv: zOptionalToUndefined(zBase64Url)
-+});
-+const zKmsJwkPrivateAkp = z$1.object({
-+	...zKmsJwkPublicAkp.shape,
-+	priv: zBase64Url
-+});
-+const zKmsCreateKeyTypeAkp = z$1.object({
-+	kty: z$1.literal("AKP"),
-+	alg: z$1.enum(AKP_ALGS)
-+});
-+const publicKeyLengths = {
-+	"ML-DSA-44": 1312,
-+	"ML-DSA-65": 1952,
-+	"ML-DSA-87": 2592
-+};
-+function assertAkpPublicKeyLength(alg, publicKey) {
-+	const expected = publicKeyLengths[alg];
-+	if (publicKey.length !== expected) throw new KeyManagementError(`Invalid public key length for alg '${alg}': expected ${expected} bytes, received ${publicKey.length}`);
-+}
-+function createMlDsaPublicJwkClass(alg, multicodecPrefix) {
-+	const Klass = class {
-+		constructor(jwk) {
-+			this.jwk = jwk;
-+			this.supportedSignatureAlgorithms = Klass.supportedSignatureAlgorithms;
-+			this.supportedEncryptionKeyAgreementAlgorithms = [];
-+			this.multicodecPrefix = Klass.multicodecPrefix;
-+		}
-+		get publicKey() {
-+			throw new KeyManagementError("Byte public keys are not supported for AKP JWKs");
-+		}
-+		get compressedPublicKey() {
-+			return null;
-+		}
-+		get multicodec() {
-+			const publicKey = TypedArrayEncoder.fromBase64Url(this.jwk.pub);
-+			assertAkpPublicKeyLength(this.jwk.alg, publicKey);
-+			return publicKey;
-+		}
-+		static fromPublicKey() {
-+			throw new KeyManagementError("Creating AKP JWKs from byte public keys is not supported");
-+		}
-+		static fromMulticodec(multicodec) {
-+			assertAkpPublicKeyLength(alg, multicodec);
-+			return new Klass({ kty: "AKP", alg, pub: TypedArrayEncoder.toBase64Url(multicodec) });
-+		}
-+	};
-+	Object.defineProperty(Klass, "name", { value: `MlDsa${alg.slice(-2)}PublicJwk` });
-+	Klass.supportedSignatureAlgorithms = [alg];
-+	Klass.multicodecPrefix = multicodecPrefix;
-+	return Klass;
-+}
-+// Multicodec codes are still "draft" in the multiformats table.
-+const MlDsa44PublicJwk = createMlDsaPublicJwkClass("ML-DSA-44", 4624);
-+const MlDsa65PublicJwk = createMlDsaPublicJwkClass("ML-DSA-65", 4625);
-+const MlDsa87PublicJwk = createMlDsaPublicJwkClass("ML-DSA-87", 4626);
-+function akpPublicJwkInstance(jwk) {
-+	if (jwk.alg === "ML-DSA-44") return new MlDsa44PublicJwk(jwk);
-+	if (jwk.alg === "ML-DSA-65") return new MlDsa65PublicJwk(jwk);
-+	if (jwk.alg === "ML-DSA-87") return new MlDsa87PublicJwk(jwk);
-+	throw new KeyManagementError(`Unsupported AKP alg '${jwk.alg}'`);
-+}
-+//#endregion
-+export { AKP_ALGS, MlDsa44PublicJwk, MlDsa65PublicJwk, MlDsa87PublicJwk, akpPublicJwkInstance, assertAkpPublicKeyLength, zKmsCreateKeyTypeAkp, zKmsJwkPrivateAkp, zKmsJwkPrivateToPublicAkp, zKmsJwkPublicAkp };
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.d.mts b/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.d.mts
-index cb1d4f4..aef85d4 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.d.mts
-+++ b/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.d.mts
-@@ -96,7 +96,12 @@ export declare const zKmsCreateKeyType: z$1.ZodUnion<readonly [z$1.ZodObject<{
-   kty: z$1.ZodLiteral<"oct">;
-   algorithm: z$1.ZodLiteral<"C20P">;
- }, z$1.core.$strip>], "algorithm">]>;
--export type KmsCreateKeyType = z$1.output<typeof zKmsCreateKeyType>;
-+/** AKP (ML-DSA, RFC 9964) create type, backported by agent-controller patch */
-+export interface KmsCreateKeyTypeAkp {
-+  kty: "AKP";
-+  alg: "ML-DSA-44" | "ML-DSA-65" | "ML-DSA-87";
-+}
-+export type KmsCreateKeyType = z$1.output<typeof zKmsCreateKeyType> | KmsCreateKeyTypeAkp;
- export interface KmsCreateKeyOptions<Type extends KmsCreateKeyType = KmsCreateKeyType> {
-   /**
-    * The `kid` for the key.
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.mjs b/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.mjs
-index 8bfac38..98a53a3 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.mjs
-+++ b/node_modules/@credo-ts/core/build/modules/kms/options/KmsCreateKeyOptions.mjs
-@@ -4,6 +4,7 @@ import { zKmsJwkPublicOct } from "../jwk/kty/oct/octJwk.mjs";
- import { zKmsJwkPublicOkp } from "../jwk/kty/okp/okpJwk.mjs";
- import { zKmsJwkPublicRsa } from "../jwk/kty/rsa/rsaJwk.mjs";
- import { zKmsKeyId } from "./common.mjs";
-+import { zKmsCreateKeyTypeAkp } from "../jwk/kty/akp/akpJwk.mjs";
- import { z as z$1 } from "zod";
- //#region src/modules/kms/options/KmsCreateKeyOptions.ts
- const zKmsCreateKeyTypeEc = zKmsJwkPublicEc.pick({
-@@ -57,11 +58,13 @@ const zKmsCreateKeyTypeOct = z$1.discriminatedUnion("algorithm", [
- 	})
- ]);
- z$1.union([
-+	zKmsCreateKeyTypeAkp,
- 	zKmsCreateKeyTypeEc,
- 	zKmsCreateKeyTypeOkp,
- 	zKmsCreateKeyTypeRsa
- ]);
- const zKmsCreateKeyType = z$1.union([
-+	zKmsCreateKeyTypeAkp,
- 	zKmsCreateKeyTypeEc,
- 	zKmsCreateKeyTypeOkp,
- 	zKmsCreateKeyTypeRsa,
-diff --git a/node_modules/@credo-ts/core/build/modules/kms/options/KmsOperation.mjs b/node_modules/@credo-ts/core/build/modules/kms/options/KmsOperation.mjs
-index 4cbc138..dc23627 100644
---- a/node_modules/@credo-ts/core/build/modules/kms/options/KmsOperation.mjs
-+++ b/node_modules/@credo-ts/core/build/modules/kms/options/KmsOperation.mjs
-@@ -7,6 +7,7 @@ function getKmsOperationHumanDescription(operation) {
- 	if (operation.operation === "createKey") {
- 		let base = `'createKey' operation with kty '${operation.type.kty}'`;
- 		if (operation.type.kty === "EC" || operation.type.kty === "OKP") base += ` and crv '${operation.type.crv}'`;
-+		else if (operation.type.kty === "AKP") base += ` and alg '${operation.type.alg}'`;
- 		else if (operation.type.kty === "RSA") base += ` and bit length '${operation.type.modulusLength}'`;
- 		else if (operation.type.kty === "oct") {
- 			base += ` and algorithm '${operation.type.algorithm}'`;

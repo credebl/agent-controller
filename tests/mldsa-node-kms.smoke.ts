@@ -15,8 +15,14 @@ import {
   Agent,
   ConsoleLogger,
   DidsModule,
+  ClaimFormat,
+  JsonTransformer,
   JwkDidRegistrar,
   JwkDidResolver,
+  KeyDidRegistrar,
+  KeyDidResolver,
+  W3cV2Credential,
+  W3cV2DataIntegrityVerifiableCredential,
   Kms,
   LogLevel,
   TypedArrayEncoder,
@@ -26,7 +32,7 @@ import { askar } from '@openwallet-foundation/askar-nodejs'
 import { createPublicKey, verify as nodeVerify } from 'node:crypto'
 
 import { selectKmsBackendForCreate } from '../src/utils/kms/backend'
-import { isNodeMlDsaAvailable, type MlDsaAlgorithm } from '../src/utils/kms/mlDsaNodeKms'
+import { isNodeMlDsaAvailable, type MlDsaAlgorithm, PQC_PREVIEW_ENV } from '../src/utils/pqcPreview'
 import { NODE_KMS_BACKEND, NodeKmsModule } from '../src/utils/kms/nodeKms'
 import { assert, uuid } from './smokeTestHelpers'
 
@@ -46,7 +52,10 @@ function createAgent() {
         },
       }),
       nodeKms: new NodeKmsModule(),
-      dids: new DidsModule({ registrars: [new JwkDidRegistrar()], resolvers: [new JwkDidResolver()] }),
+      dids: new DidsModule({
+        registrars: [new JwkDidRegistrar(), new KeyDidRegistrar()],
+        resolvers: [new JwkDidResolver(), new KeyDidResolver()],
+      }),
     },
   })
 }
@@ -61,6 +70,30 @@ async function main(): Promise<void> {
     `node ${process.versions.node} (OpenSSL ${process.versions.openssl}) can create ML-DSA keys`,
   )
 
+  console.log('\n[0] preview flag off: ML-DSA is refused')
+  delete process.env[PQC_PREVIEW_ENV]
+  {
+    const offAgent = createAgent()
+    await offAgent.initialize()
+    let refused = false
+    try {
+      await offAgent.kms.createKey({ type: { kty: 'AKP', alg: 'ML-DSA-65' }, backend: NODE_KMS_BACKEND })
+    } catch (error) {
+      refused = true
+      console.log(`  refusal: ${(error as Error).message}`)
+    }
+    assert(refused, `createKey for ML-DSA on the Node backend is refused when ${PQC_PREVIEW_ENV} is unset`)
+    let notRouted = false
+    try {
+      await offAgent.kms.createKey({ type: { kty: 'AKP', alg: 'ML-DSA-65' } })
+    } catch {
+      notRouted = true
+    }
+    assert(notRouted, 'with no backend given, no backend accepts an AKP key')
+    await offAgent.shutdown()
+  }
+  process.env[PQC_PREVIEW_ENV] = 'true'
+
   console.log('\n[1] backend routing')
   const routed = selectKmsBackendForCreate({ kty: 'AKP', alg: 'ML-DSA-65' })
   assert(routed.backend === NODE_KMS_BACKEND, 'AKP keys are routed to the Node KMS')
@@ -73,6 +106,7 @@ async function main(): Promise<void> {
     const holder = await agent.dids.create({ method: 'jwk', options: { keyId: holderKey.keyId } })
     const holderDidUrl = `${holder.didState.did}#0`
 
+    let issuerDidForJwt = ''
     for (const alg of ALGORITHMS) {
       console.log(`\n[2] ${alg}: key, did:jwk, SD-JWT VC`)
       const issuerKey = await agent.kms.createKey({ type: { kty: 'AKP', alg }, backend: NODE_KMS_BACKEND })
@@ -129,6 +163,7 @@ async function main(): Promise<void> {
       assert(!tamperedResult.isValid, 'a tampered payload is rejected')
 
       if (alg === 'ML-DSA-65') {
+        issuerDidForJwt = issuerDid
         console.log('\n[3] ML-DSA-65: holder presentation with ES256 key binding')
         const presentation = await agent.sdJwtVc.present({
           sdJwtVc: sdJwtVc.compact,
@@ -178,6 +213,89 @@ async function main(): Promise<void> {
       mismatchRejected = true
     }
     assert(mismatchRejected, 'signing an ML-DSA-44 key with ML-DSA-65 is rejected')
+
+    console.log('\n[5] did:key with an ML-DSA-44 Multikey')
+    const keyDidKey = await agent.kms.createKey({ type: { kty: 'AKP', alg: 'ML-DSA-44' }, backend: NODE_KMS_BACKEND })
+    const keyDid = await agent.dids.create({ method: 'key', options: { keyId: keyDidKey.keyId } })
+    const didKey = keyDid.didState.did as string
+    assert(
+      keyDid.didState.state === 'finished' && didKey.startsWith('did:key:u'),
+      'did:key uses a base64url (u) multibase',
+    )
+    console.log(`  did:key length ${didKey.length} chars`)
+    const keyDoc = (await agent.dids.resolve(didKey)).didDocument
+    const keyVm = keyDoc?.verificationMethod?.[0]
+    assert(keyVm?.type === 'Multikey', 'did:key resolves to a Multikey verification method')
+    assert(keyDoc?.assertionMethod?.length === 1, 'did:key has an assertionMethod')
+
+    const keyDidSdJwt = await agent.sdJwtVc.sign({
+      issuer: { method: 'did', didUrl: keyVm!.id },
+      payload: { vct: 'https://example.com/vct/pilot', given_name: 'Alice' },
+      disclosureFrame: { _sd: ['given_name'] },
+    })
+    assert(
+      (await agent.sdJwtVc.verify({ compactSdJwtVc: keyDidSdJwt.compact })).isValid,
+      'SD-JWT VC issued from did:key (ML-DSA-44) verifies',
+    )
+
+    console.log('\n[6] W3C VCDM 2.0 Data Integrity: mldsa44-jcs-2024')
+    const unsigned = JsonTransformer.fromJSON(
+      {
+        '@context': ['https://www.w3.org/ns/credentials/v2'],
+        type: ['VerifiableCredential'],
+        issuer: didKey,
+        validFrom: new Date().toISOString(),
+        credentialSubject: { id: holder.didState.did, name: 'Alice' },
+      },
+      W3cV2Credential,
+    )
+    const diVc = await agent.w3cV2Credentials.signCredential({
+      format: ClaimFormat.DiVc,
+      credential: unsigned,
+      verificationMethod: keyVm!.id,
+      cryptosuite: 'mldsa44-jcs-2024',
+    })
+    const diJson = (diVc as unknown as { securedCredential: { proof: { cryptosuite: string; proofValue: string } } })
+      .securedCredential
+    assert(diJson.proof.cryptosuite === 'mldsa44-jcs-2024', 'proof cryptosuite is mldsa44-jcs-2024')
+    assert(diJson.proof.proofValue.startsWith('u'), 'proofValue is base64url multibase')
+    const diResult = await agent.w3cV2Credentials.verifyCredential({ credential: diVc })
+    if (!diResult.isValid) console.log('  verify error:', JSON.stringify(diResult.error ?? diResult.validations))
+    assert(diResult.isValid, 'Data Integrity credential verifies')
+    const tamperedDi = JSON.parse(JSON.stringify(diJson)) as { credentialSubject: { name: string } }
+    tamperedDi.credentialSubject.name = 'Mallory'
+    const tamperedDiResult = await agent.w3cV2Credentials.verifyCredential({
+      credential: W3cV2DataIntegrityVerifiableCredential.fromObject(tamperedDi as never),
+    })
+    assert(!tamperedDiResult.isValid, 'a tampered Data Integrity credential is rejected')
+
+    console.log('\n[7] W3C VCDM 2.0 JWT (vc+jwt) with ML-DSA-65')
+    const jwtVc = await agent.w3cV2Credentials.signCredential({
+      format: ClaimFormat.JwtW3cVc,
+      credential: JsonTransformer.fromJSON(
+        { ...JsonTransformer.toJSON(unsigned), issuer: issuerDidForJwt },
+        W3cV2Credential,
+      ),
+      verificationMethod: `${issuerDidForJwt}#0`,
+      alg: 'ML-DSA-65',
+    })
+    assert(
+      (await agent.w3cV2Credentials.verifyCredential({ credential: jwtVc })).isValid,
+      'vc+jwt with ML-DSA-65 verifies',
+    )
+
+    console.log('\n[8] mdoc / X.509: ML-DSA is not supported (ISO 18013-5 allows ECDSA and EdDSA only)')
+    let x509Refused = false
+    try {
+      await agent.x509.createCertificate({
+        authorityKey: Kms.PublicJwk.fromUnknown(keyDidKey.publicJwk),
+        issuer: { commonName: 'ML-DSA preview issuer' },
+      })
+    } catch (error) {
+      x509Refused = true
+      console.log(`  refusal: ${(error as Error).message.split('\n')[0]}`)
+    }
+    assert(x509Refused, 'an X.509 document signer certificate with an ML-DSA key is refused, so mdoc cannot be signed')
 
     console.log('\nAll ML-DSA Node KMS pilot checks passed')
   } finally {

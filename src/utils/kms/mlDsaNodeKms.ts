@@ -1,16 +1,26 @@
+import type { AkpPrivateJwk, AkpPublicJwk } from './akp'
 import type { AgentContext } from '@credo-ts/core'
 import type { NodeKeyManagementStorage } from '@credo-ts/node'
 import type { KeyObject, webcrypto } from 'node:crypto'
 
 import { Kms } from '@credo-ts/core'
 import { NodeKeyManagementService } from '@credo-ts/node'
-import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
+import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
+
+import {
+  PQC_PREVIEW_DISABLED_MESSAGE,
+  isMlDsaAlgorithm,
+  isNodeMlDsaAvailable,
+  isPqcPreviewEnabled,
+} from '../pqcPreview'
+
+import { isAkpJwk, toAkpPublicJwk, verifyMlDsa } from './akp'
 
 // `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
 type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
 
 /**
- * PILOT / SPIKE: ML-DSA (FIPS 204) signatures through the Node KMS backend.
+ * PREVIEW: ML-DSA (FIPS 204) signatures through the Node KMS backend, gated by `PQC_PREVIEW_ENABLED`.
  *
  * Credo 0.7.4 has no post-quantum support. This relies on the `@credo-ts/core` patch in `patches/`, which backports
  * JWK kty `AKP` and the `ML-DSA-44/65/87` JWA algorithms (RFC 9964) from credo-ts PR #3349. Upstream routes ML-DSA
@@ -19,54 +29,25 @@ type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
  * Signatures are pure ML-DSA with an empty context, as RFC 9964 requires for JOSE. Private keys are stored as AKP JWKs
  * holding the 32 byte seed in `priv`, the same storage the Node KMS uses for RSA keys.
  */
-export const ML_DSA_ALGORITHMS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'] as const
-export type MlDsaAlgorithm = (typeof ML_DSA_ALGORITHMS)[number]
-
-export interface AkpPublicJwk {
-  kty: 'AKP'
-  alg: MlDsaAlgorithm
-  pub: string
-  kid?: string
-}
-
-export interface AkpPrivateJwk extends AkpPublicJwk {
-  priv: string
-}
-
-export function isMlDsaAlgorithm(alg: unknown): alg is MlDsaAlgorithm {
-  return typeof alg === 'string' && (ML_DSA_ALGORITHMS as readonly string[]).includes(alg)
-}
-
-// `@types/node` 20 does not know the ML-DSA key types that Node 24.7+ supports at runtime.
 const generateMlDsaKeyPair = generateKeyPairSync as unknown as (type: string) => {
   privateKey: KeyObject
   publicKey: KeyObject
-}
-
-function isAkpJwk(jwk: unknown): jwk is AkpPublicJwk {
-  return typeof jwk === 'object' && jwk !== null && (jwk as { kty?: unknown }).kty === 'AKP'
-}
-
-/** Whether this Node runtime can create ML-DSA keys (Node 24.7+ built against OpenSSL 3.5+). */
-export function isNodeMlDsaAvailable(): boolean {
-  try {
-    generateMlDsaKeyPair('ml-dsa-44')
-    return true
-  } catch {
-    return false
-  }
-}
-
-function toPublicJwk(jwk: AkpPublicJwk): AkpPublicJwk {
-  return { kty: 'AKP', alg: jwk.alg, pub: jwk.pub, ...(jwk.kid ? { kid: jwk.kid } : {}) }
 }
 
 function privateKeyObject(jwk: AkpPrivateJwk): KeyObject {
   return createPrivateKey({ key: jwk as unknown as JsonWebKey, format: 'jwk' })
 }
 
-function publicKeyObject(jwk: AkpPublicJwk): KeyObject {
-  return createPublicKey({ key: toPublicJwk(jwk) as unknown as JsonWebKey, format: 'jwk' })
+/** True when the preview is on and this Node build can do ML-DSA. */
+export function isMlDsaUsable(): boolean {
+  return isPqcPreviewEnabled() && isNodeMlDsaAvailable()
+}
+
+function assertMlDsaUsable(backend: string): void {
+  if (!isPqcPreviewEnabled()) throw new Kms.KeyManagementError(PQC_PREVIEW_DISABLED_MESSAGE)
+  if (!isNodeMlDsaAvailable()) {
+    throw new Kms.KeyManagementAlgorithmNotSupportedError('ML-DSA (needs Node 24.7+ with OpenSSL 3.5+)', backend)
+  }
 }
 
 /**
@@ -74,7 +55,6 @@ function publicKeyObject(jwk: AkpPublicJwk): KeyObject {
  */
 export class MlDsaNodeKeyManagementService extends NodeKeyManagementService {
   private readonly mlDsaStorage: NodeKeyManagementStorage
-  private readonly mlDsaAvailable = isNodeMlDsaAvailable()
 
   public constructor(storage: NodeKeyManagementStorage) {
     super(storage)
@@ -83,12 +63,12 @@ export class MlDsaNodeKeyManagementService extends NodeKeyManagementService {
 
   public override isOperationSupported(agentContext: AgentContext, operation: Kms.KmsOperation): boolean {
     const op = operation as { operation: string; type?: unknown; privateJwk?: unknown; algorithm?: unknown }
-    if (op.operation === 'createKey' && isAkpJwk(op.type)) return this.mlDsaAvailable && isMlDsaAlgorithm(op.type.alg)
+    if (op.operation === 'createKey' && isAkpJwk(op.type)) return isMlDsaUsable() && isMlDsaAlgorithm(op.type.alg)
     if (op.operation === 'importKey' && isAkpJwk(op.privateJwk)) {
-      return this.mlDsaAvailable && isMlDsaAlgorithm(op.privateJwk.alg)
+      return isMlDsaUsable() && isMlDsaAlgorithm(op.privateJwk.alg)
     }
     if ((op.operation === 'sign' || op.operation === 'verify') && isMlDsaAlgorithm(op.algorithm)) {
-      return this.mlDsaAvailable
+      return isMlDsaUsable()
     }
     return super.isOperationSupported(agentContext, operation)
   }
@@ -99,8 +79,10 @@ export class MlDsaNodeKeyManagementService extends NodeKeyManagementService {
   ): Promise<Kms.KmsCreateKeyReturn<Type>> {
     const type = options.type as unknown
     if (!isAkpJwk(type)) return super.createKey(agentContext, options)
-    if (!isMlDsaAlgorithm(type.alg))
+    assertMlDsaUsable(this.backend)
+    if (!isMlDsaAlgorithm(type.alg)) {
       throw new Kms.KeyManagementAlgorithmNotSupportedError(`alg '${type.alg}'`, this.backend)
+    }
 
     const keyId = options.keyId ?? randomUUID()
     if (options.keyId && (await this.mlDsaStorage.has(agentContext, keyId))) {
@@ -112,7 +94,7 @@ export class MlDsaNodeKeyManagementService extends NodeKeyManagementService {
     const privateJwk: AkpPrivateJwk = { kty: 'AKP', alg: type.alg, pub: exported.pub, priv: exported.priv, kid: keyId }
     await this.mlDsaStorage.set(agentContext, keyId, privateJwk as unknown as Kms.KmsJwkPrivate)
 
-    return { keyId, publicJwk: toPublicJwk(privateJwk) } as unknown as Kms.KmsCreateKeyReturn<Type>
+    return { keyId, publicJwk: toAkpPublicJwk(privateJwk) } as unknown as Kms.KmsCreateKeyReturn<Type>
   }
 
   public override async importKey<Jwk extends Kms.KmsJwkPrivate>(
@@ -121,6 +103,7 @@ export class MlDsaNodeKeyManagementService extends NodeKeyManagementService {
   ): Promise<Kms.KmsImportKeyReturn<Jwk>> {
     const jwk = options.privateJwk as unknown
     if (!isAkpJwk(jwk)) return super.importKey(agentContext, options)
+    assertMlDsaUsable(this.backend)
     const privateJwk = jwk as AkpPrivateJwk
     if (!isMlDsaAlgorithm(privateJwk.alg) || typeof privateJwk.priv !== 'string') {
       throw new Kms.KeyManagementError('Expected an AKP private JWK with an ML-DSA alg and a priv seed')
@@ -135,11 +118,12 @@ export class MlDsaNodeKeyManagementService extends NodeKeyManagementService {
     const stored: AkpPrivateJwk = { ...privateJwk, kid: keyId }
     await this.mlDsaStorage.set(agentContext, keyId, stored as unknown as Kms.KmsJwkPrivate)
 
-    return { keyId, publicJwk: toPublicJwk(stored) } as unknown as Kms.KmsImportKeyReturn<Jwk>
+    return { keyId, publicJwk: toAkpPublicJwk(stored) } as unknown as Kms.KmsImportKeyReturn<Jwk>
   }
 
   public override async sign(agentContext: AgentContext, options: Kms.KmsSignOptions): Promise<Kms.KmsSignReturn> {
     if (!isMlDsaAlgorithm(options.algorithm)) return super.sign(agentContext, options)
+    assertMlDsaUsable(this.backend)
 
     const stored = (await this.mlDsaStorage.get(agentContext, options.keyId)) as unknown
     if (!stored) throw new Kms.KeyManagementKeyNotFoundError(options.keyId, [this.backend])
@@ -156,6 +140,7 @@ export class MlDsaNodeKeyManagementService extends NodeKeyManagementService {
     options: Kms.KmsVerifyOptions,
   ): Promise<Kms.KmsVerifyReturn> {
     if (!isMlDsaAlgorithm(options.algorithm)) return super.verify(agentContext, options)
+    assertMlDsaUsable(this.backend)
 
     let jwk: unknown
     if (options.key.keyId) {
@@ -168,8 +153,7 @@ export class MlDsaNodeKeyManagementService extends NodeKeyManagementService {
       throw new Kms.KeyManagementError(`Key cannot be used with algorithm '${options.algorithm}'`)
     }
 
-    const verified = verify(null, options.data, publicKeyObject(jwk), options.signature)
-    if (!verified) return { verified: false }
-    return { verified: true, publicJwk: toPublicJwk(jwk) as unknown as Kms.KmsJwkPublicAsymmetric }
+    if (!verifyMlDsa(jwk, options.data, options.signature)) return { verified: false }
+    return { verified: true, publicJwk: toAkpPublicJwk(jwk) as unknown as Kms.KmsJwkPublicAsymmetric }
   }
 }
