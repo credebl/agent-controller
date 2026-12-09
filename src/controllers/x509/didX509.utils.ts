@@ -151,8 +151,10 @@ export function parsePrivateKeyJwk(input: string | JsonWebKey | Record<string, u
   if (jwk.kty === 'oct') {
     throw new BadRequestError('Unable to read privateKeyJwk: symmetric (oct) keys are not supported')
   }
-  if (!jwk.d) {
-    throw new BadRequestError('Unable to read privateKeyJwk: expected a private JWK with a d parameter')
+  // ML-DSA keys (kty AKP, RFC 9964, PQC preview) carry the private seed in `priv` instead of `d`.
+  const hasPrivateKey = jwk.kty === 'AKP' ? Boolean((jwk as { priv?: string }).priv) : Boolean(jwk.d)
+  if (!hasPrivateKey) {
+    throw new BadRequestError('Unable to read privateKeyJwk: expected a private JWK with a d parameter (priv for AKP)')
   }
 
   try {

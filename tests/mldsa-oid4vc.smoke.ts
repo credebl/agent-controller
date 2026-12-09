@@ -26,6 +26,7 @@ import { OpenId4VcModule, OpenId4VciCredentialFormatProfile } from '@credo-ts/op
 import { askar } from '@openwallet-foundation/askar-nodejs'
 import express from 'express'
 import 'reflect-metadata'
+import { generateKeyPairSync, type KeyObject } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { container } from 'tsyringe'
 
@@ -137,6 +138,35 @@ async function main(): Promise<void> {
       webVm?.type === 'JsonWebKey2020' && (webVm.publicKeyJwk as { kty?: string })?.kty === 'AKP',
       'did:web with keyType ml-dsa-65 publishes a JsonWebKey2020 AKP key',
     )
+
+    console.log('\n[1b] import an existing ML-DSA-65 key (AKP private JWK) for did:key and did:web')
+    process.env.ALLOW_PLAINTEXT_KEY_IMPORT = 'true'
+    const imported = generateKeyPairSync('ml-dsa-65' as never) as unknown as { privateKey: KeyObject }
+    const importedJwk = imported.privateKey.export({ format: 'jwk' }) as Record<string, unknown>
+    const importedKeyDid = await didController.handleKey(issuer as never, { method: 'key', privateKeyJwk: importedJwk })
+    assert(importedKeyDid.did.startsWith('did:key:u'), 'did:key from an imported ML-DSA key')
+    const importedWebDid = await didController.handleWeb(issuer as never, {
+      method: 'web',
+      domain: 'imported.pqc.example.com',
+      privateKeyJwk: importedJwk,
+    })
+    const importedWebVm = importedWebDid.didDocument.verificationMethod?.[0]
+    assert(
+      (importedWebVm?.publicKeyJwk as { pub?: string } | undefined)?.pub === importedJwk.pub,
+      'did:web from the imported key publishes its public key',
+    )
+    const importedSdJwt = await issuer.sdJwtVc.sign({
+      // did:web would need an https resolver; the same imported key also backs the did:key
+      issuer: {
+        method: 'did',
+        didUrl: (await issuer.dids.resolveDidDocument(importedKeyDid.did)).verificationMethod![0].id,
+      },
+      payload: { vct: VCT, given_name: 'Alice' },
+    })
+    const importedVerify = await issuer.sdJwtVc.verify({ compactSdJwtVc: importedSdJwt.compact })
+    if (!importedVerify.isValid) console.log('  verify:', String((importedVerify as { error?: unknown }).error))
+    assert(importedVerify.isValid, 'the imported key signs a verifiable SD-JWT VC')
+    delete process.env.ALLOW_PLAINTEXT_KEY_IMPORT
 
     console.log('\n[2] issuer metadata offers ML-DSA')
     await issuer.modules.openid4vc.issuer.createIssuer({

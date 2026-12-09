@@ -19,6 +19,7 @@ jest.mock('@sovio-id/credo-openbao-kms', () => ({
   AppRoleAuth: class {},
   FetchOpenBaoClient: class {},
   OpenBaoKeyManagementService: class {},
+  OpenBaoNotFoundError: class extends Error {},
   StaticTokenAuth: class {},
   openBaoKeyId: (keyId: string) => (keyId.startsWith('ob_') ? keyId : `ob_${keyId}`),
 }))
@@ -53,6 +54,8 @@ const OPENBAO_ENV = [
   'OPENBAO_HEALTH_CHECK',
   'OPENBAO_DID_KEY_ENABLED',
   'OPENBAO_DID_WEB_ENABLED',
+  'OPENBAO_MLDSA_ENABLED',
+  'PQC_PREVIEW_ENABLED',
 ]
 
 describe('OpenBao KMS configuration', () => {
@@ -79,6 +82,7 @@ describe('OpenBao KMS configuration', () => {
       healthCheck: true,
       didKeyEnabled: false,
       didWebEnabled: false,
+      mlDsaEnabled: false,
     })
     expect(isOpenBaoEnabled()).toBe(false)
     expect(isOpenBaoWriteEnabled()).toBe(false)
@@ -115,6 +119,7 @@ describe('OpenBao KMS configuration', () => {
       healthCheck: false,
       didKeyEnabled: true,
       didWebEnabled: true,
+      mlDsaEnabled: false,
     })
   })
 })
@@ -135,6 +140,20 @@ describe('OpenBao backend selection', () => {
     process.env.OPENBAO_ENABLED = 'true'
     process.env.OPENBAO_WRITE_ENABLED = writeEnabled ? 'true' : 'false'
   }
+
+  it('routes ML-DSA keys to OpenBao only with OPENBAO_MLDSA_ENABLED and PQC_PREVIEW_ENABLED (PQC preview)', () => {
+    const mlDsa = { kty: 'AKP', alg: 'ML-DSA-65' } as never
+    enableOpenBao()
+    expect(openBaoBackendForCreate(mlDsa)).toBeUndefined()
+    process.env.OPENBAO_MLDSA_ENABLED = 'true'
+    expect(openBaoBackendForCreate(mlDsa)).toBeUndefined()
+    process.env.PQC_PREVIEW_ENABLED = 'true'
+    expect(openBaoBackendForCreate(mlDsa)).toBe(OPENBAO_KMS_BACKEND)
+    expect(openBaoBackendForCreate({ kty: 'AKP', alg: 'SLH-DSA' } as never)).toBeUndefined()
+    // Imported ML-DSA keys stay in the Node KMS: Transit BYOK import of ML-DSA is not wired up.
+    expect(openBaoBackendForJwk({ kty: 'AKP' })).toBeUndefined()
+    delete process.env.PQC_PREVIEW_ENABLED
+  })
 
   it('never routes keys to OpenBao while it is disabled', () => {
     expect(openBaoBackendForCreate({ kty: 'OKP', crv: 'Ed25519' })).toBeUndefined()

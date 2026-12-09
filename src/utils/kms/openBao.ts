@@ -10,6 +10,10 @@ import {
 } from '@sovio-id/credo-openbao-kms'
 import { createPrivateKey, createPublicKey, type webcrypto } from 'node:crypto'
 
+import { isMlDsaAlgorithm, isPqcPreviewEnabled } from '../pqcPreview'
+
+import { MlDsaOpenBaoKeyManagementService } from './mlDsaOpenBaoKms'
+
 // `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
 type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
 
@@ -36,6 +40,8 @@ export interface OpenBaoKmsConfig {
   healthCheck: boolean
   didKeyEnabled: boolean
   didWebEnabled: boolean
+  /** PQC preview: Transit ML-DSA keys (OpenBao 2.7+). Also needs `PQC_PREVIEW_ENABLED=true`. */
+  mlDsaEnabled: boolean
 }
 
 function envBoolean(name: string, defaultValue: boolean): boolean {
@@ -65,6 +71,7 @@ export function getOpenBaoConfigFromEnv(): OpenBaoKmsConfig {
     healthCheck: envBoolean('OPENBAO_HEALTH_CHECK', true),
     didKeyEnabled: envBoolean('OPENBAO_DID_KEY_ENABLED', false),
     didWebEnabled: envBoolean('OPENBAO_DID_WEB_ENABLED', false),
+    mlDsaEnabled: envBoolean('OPENBAO_MLDSA_ENABLED', false),
   }
 
   if (process.env.OPENBAO_ADDRESS) config.address = process.env.OPENBAO_ADDRESS
@@ -104,7 +111,13 @@ export function isOpenBaoWriteEnabled(): boolean {
   return config.enabled && config.writeEnabled
 }
 
-function isTransitCreateKeyTypeSupported(type: { kty: string; crv?: string }): boolean {
+/** PQC preview: ML-DSA keys go to Transit only when both opt-ins are set; otherwise the Node KMS holds them. */
+function isTransitMlDsaEnabled(): boolean {
+  return getOpenBaoConfig().mlDsaEnabled && isPqcPreviewEnabled()
+}
+
+function isTransitCreateKeyTypeSupported(type: { kty: string; crv?: string; alg?: string }): boolean {
+  if (type.kty === 'AKP') return isTransitMlDsaEnabled() && isMlDsaAlgorithm(type.alg)
   if (type.kty === 'RSA') return true
   if (type.kty === 'OKP') return type.crv === 'Ed25519'
   if (type.kty === 'EC') return type.crv === 'P-256' || type.crv === 'P-384' || type.crv === 'P-521'
@@ -190,11 +203,13 @@ function createService(config: OpenBaoKmsConfig, deploymentId?: string): OpenBao
     timeoutMs: config.timeoutMs,
   })
 
-  return new OpenBaoKeyManagementService({
+  // The subclass only adds ML-DSA (PQC preview); with the preview off it behaves exactly like the adapter.
+  return new MlDsaOpenBaoKeyManagementService({
     client,
     ...(config.deploymentId || deploymentId ? { deploymentId: config.deploymentId ?? deploymentId } : {}),
     writeEnabled: config.writeEnabled,
     ...(config.kvMount ? { kvMount: config.kvMount } : {}),
+    mlDsaEnabled: () => config.mlDsaEnabled,
   })
 }
 

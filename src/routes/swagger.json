@@ -3671,6 +3671,15 @@
 				],
 				"type": "string"
 			},
+			"MlDsaKeyType": {
+				"type": "string",
+				"enum": [
+					"ml-dsa-44",
+					"ml-dsa-65",
+					"ml-dsa-87"
+				],
+				"nullable": false
+			},
 			"Ed25519VerificationMethodType": {
 				"type": "string",
 				"enum": [
@@ -3681,7 +3690,15 @@
 			"DidCreate": {
 				"properties": {
 					"keyType": {
-						"$ref": "#/components/schemas/KeyAlgorithm"
+						"anyOf": [
+							{
+								"$ref": "#/components/schemas/KeyAlgorithm"
+							},
+							{
+								"$ref": "#/components/schemas/MlDsaKeyType"
+							}
+						],
+						"description": "Key type for a new key. `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` (post-quantum, FIPS 204) are a preview for\n`did:key` and `did:web` and need `PQC_PREVIEW_ENABLED=true`; for those a `seed` must be exactly 32 bytes."
 					},
 					"seed": {
 						"type": "string"
