@@ -41,7 +41,7 @@ RUN node node_modules/@openwallet-foundation/askar-nodejs/scripts/install.js \
  && node node_modules/@hyperledger/anoncreds-nodejs/scripts/install.js
 
 # Stage 3: Production stage
-FROM node:26.13.1-slim
+FROM node:26.14.0-slim
 
 # Update system packages and install security updates
 RUN apt-get update && apt-get upgrade -y && \
