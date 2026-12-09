@@ -101,7 +101,7 @@ export class MlDsaOpenBaoKeyManagementService extends OpenBaoKeyManagementServic
     return { keyId, publicJwk } as unknown as Kms.KmsCreateKeyReturn<Type>
   }
 
-  public override async deleteKey(agentContext: AgentContext, options: { keyId: string }): Promise<boolean> {
+  public override deleteKey(agentContext: AgentContext, options: { keyId: string }): Promise<boolean> {
     this.#publicKeys.delete(this.cacheKey(agentContext, options.keyId))
     return super.deleteKey(agentContext, options)
   }

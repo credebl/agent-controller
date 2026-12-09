@@ -64,6 +64,82 @@ function decodeJson(part: string) {
   return JSON.parse(TypedArrayEncoder.toUtf8String(TypedArrayEncoder.fromBase64Url(part)))
 }
 
+async function checkAlgorithm(
+  agent: ReturnType<typeof createAgent>,
+  alg: MlDsaAlgorithm,
+  holderDidUrl: string,
+): Promise<string> {
+  console.log(`\n[2] ${alg}: key, did:jwk, SD-JWT VC`)
+  const issuerKey = await agent.kms.createKey({ type: { kty: 'AKP', alg }, backend: NODE_KMS_BACKEND })
+  const issuerPublicJwk = issuerKey.publicJwk as unknown as { kty: string; alg: string; pub: string }
+  assert(issuerPublicJwk.kty === 'AKP' && issuerPublicJwk.alg === alg, `Node KMS created an AKP ${alg} key`)
+
+  const fromKms = await agent.kms.getPublicKey({ keyId: issuerKey.keyId })
+  assert((fromKms as unknown as { pub: string }).pub === issuerPublicJwk.pub, 'getPublicKey returns the same key')
+
+  const issuer = await agent.dids.create({ method: 'jwk', options: { keyId: issuerKey.keyId } })
+  const issuerDid = issuer.didState.did as string
+  assert(issuer.didState.state === 'finished' && issuerDid.startsWith('did:jwk:'), 'did:jwk created for the ML-DSA key')
+  console.log(`  did:jwk length ${issuerDid.length} chars`)
+
+  const resolved = await agent.dids.resolve(issuerDid)
+  const vmJwk = (resolved.didDocument?.verificationMethod?.[0] as unknown as { publicKeyJwk?: { kty?: string } })
+    ?.publicKeyJwk
+  assert(vmJwk?.kty === 'AKP', 'did:jwk resolves to a JsonWebKey2020 with an AKP key')
+
+  const sdJwtVc = await agent.sdJwtVc.sign({
+    issuer: { method: 'did', didUrl: `${issuerDid}#0` },
+    holder: { method: 'did', didUrl: holderDidUrl },
+    payload: { vct: 'https://example.com/vct/pilot', given_name: 'Alice', family_name: 'Doe' },
+    disclosureFrame: { _sd: ['given_name', 'family_name'] },
+  })
+  const [headerPart, payloadPart, signaturePart] = sdJwtVc.compact.split('~')[0].split('.')
+  const header = decodeJson(headerPart)
+  assert(header.alg === alg, `issuer JWS header alg is ${alg}`)
+  const signatureBytes = TypedArrayEncoder.fromBase64Url(signaturePart)
+  console.log(`  signature ${signatureBytes.length} bytes, SD-JWT VC ${sdJwtVc.compact.length} chars`)
+
+  const verified = await agent.sdJwtVc.verify({ compactSdJwtVc: sdJwtVc.compact })
+  if (!verified.isValid) console.log('  verify error:', verified.error)
+  assert(verified.isValid, 'Credo verifies the ML-DSA SD-JWT VC')
+
+  // Independent check: verify the issuer JWS with node:crypto from the did:jwk key alone.
+  const publicKey = createPublicKey({ key: { kty: 'AKP', alg, pub: issuerPublicJwk.pub } as never, format: 'jwk' })
+  const signingInput = Buffer.from(`${headerPart}.${payloadPart}`)
+  assert(nodeVerify(null, signingInput, publicKey, signatureBytes), 'node:crypto verifies the issuer JWS (RFC 9964)')
+
+  const tamperedPayload = TypedArrayEncoder.toBase64Url(
+    TypedArrayEncoder.fromUtf8String(JSON.stringify({ ...decodeJson(payloadPart), vct: 'https://evil.example/vct' })),
+  )
+  const tampered = sdJwtVc.compact.replace(payloadPart, tamperedPayload)
+  const tamperedResult = await agent.sdJwtVc.verify({ compactSdJwtVc: tampered })
+  assert(!tamperedResult.isValid, 'a tampered payload is rejected')
+
+  if (alg === 'ML-DSA-65') {
+    console.log('\n[3] ML-DSA-65: holder presentation with ES256 key binding')
+    const presentation = await agent.sdJwtVc.present({
+      sdJwtVc: sdJwtVc.compact,
+      presentationFrame: { given_name: true },
+      verifierMetadata: {
+        audience: 'https://verifier.example',
+        issuedAt: Math.floor(Date.now() / 1000),
+        nonce: uuid(),
+      },
+    })
+    const presented = await agent.sdJwtVc.verify({
+      compactSdJwtVc: presentation,
+      keyBinding: {
+        audience: 'https://verifier.example',
+        nonce: decodeJson(presentation.split('~').pop()!.split('.')[1]).nonce,
+      },
+      requiredClaimKeys: ['given_name'],
+    })
+    if (!presented.isValid) console.log('  verify error:', presented.error)
+    assert(presented.isValid, 'presentation with ML-DSA issuer signature and ES256 KB-JWT verifies')
+  }
+  return issuerDid
+}
+
 async function main(): Promise<void> {
   assert(
     isNodeMlDsaAvailable(),
@@ -106,86 +182,12 @@ async function main(): Promise<void> {
     const holder = await agent.dids.create({ method: 'jwk', options: { keyId: holderKey.keyId } })
     const holderDidUrl = `${holder.didState.did}#0`
 
-    let issuerDidForJwt = ''
-    for (const alg of ALGORITHMS) {
-      console.log(`\n[2] ${alg}: key, did:jwk, SD-JWT VC`)
-      const issuerKey = await agent.kms.createKey({ type: { kty: 'AKP', alg }, backend: NODE_KMS_BACKEND })
-      const issuerPublicJwk = issuerKey.publicJwk as unknown as { kty: string; alg: string; pub: string }
-      assert(issuerPublicJwk.kty === 'AKP' && issuerPublicJwk.alg === alg, `Node KMS created an AKP ${alg} key`)
-
-      const fromKms = await agent.kms.getPublicKey({ keyId: issuerKey.keyId })
-      assert((fromKms as unknown as { pub: string }).pub === issuerPublicJwk.pub, 'getPublicKey returns the same key')
-
-      const issuer = await agent.dids.create({ method: 'jwk', options: { keyId: issuerKey.keyId } })
-      const issuerDid = issuer.didState.did as string
-      assert(
-        issuer.didState.state === 'finished' && issuerDid.startsWith('did:jwk:'),
-        'did:jwk created for the ML-DSA key',
-      )
-      console.log(`  did:jwk length ${issuerDid.length} chars`)
-
-      const resolved = await agent.dids.resolve(issuerDid)
-      const vmJwk = (resolved.didDocument?.verificationMethod?.[0] as unknown as { publicKeyJwk?: { kty?: string } })
-        ?.publicKeyJwk
-      assert(vmJwk?.kty === 'AKP', 'did:jwk resolves to a JsonWebKey2020 with an AKP key')
-
-      const sdJwtVc = await agent.sdJwtVc.sign({
-        issuer: { method: 'did', didUrl: `${issuerDid}#0` },
-        holder: { method: 'did', didUrl: holderDidUrl },
-        payload: { vct: 'https://example.com/vct/pilot', given_name: 'Alice', family_name: 'Doe' },
-        disclosureFrame: { _sd: ['given_name', 'family_name'] },
-      })
-      const [headerPart, payloadPart, signaturePart] = sdJwtVc.compact.split('~')[0].split('.')
-      const header = decodeJson(headerPart)
-      assert(header.alg === alg, `issuer JWS header alg is ${alg}`)
-      const signatureBytes = TypedArrayEncoder.fromBase64Url(signaturePart)
-      console.log(`  signature ${signatureBytes.length} bytes, SD-JWT VC ${sdJwtVc.compact.length} chars`)
-
-      const verified = await agent.sdJwtVc.verify({ compactSdJwtVc: sdJwtVc.compact })
-      if (!verified.isValid) console.log('  verify error:', verified.error)
-      assert(verified.isValid, 'Credo verifies the ML-DSA SD-JWT VC')
-
-      // Independent check: verify the issuer JWS with node:crypto from the did:jwk key alone.
-      const publicKey = createPublicKey({ key: { kty: 'AKP', alg, pub: issuerPublicJwk.pub } as never, format: 'jwk' })
-      const signingInput = Buffer.from(`${headerPart}.${payloadPart}`)
-      assert(
-        nodeVerify(null, signingInput, publicKey, signatureBytes),
-        'node:crypto verifies the issuer JWS (RFC 9964)',
-      )
-
-      const tamperedPayload = TypedArrayEncoder.toBase64Url(
-        TypedArrayEncoder.fromUtf8String(
-          JSON.stringify({ ...decodeJson(payloadPart), vct: 'https://evil.example/vct' }),
-        ),
-      )
-      const tampered = sdJwtVc.compact.replace(payloadPart, tamperedPayload)
-      const tamperedResult = await agent.sdJwtVc.verify({ compactSdJwtVc: tampered })
-      assert(!tamperedResult.isValid, 'a tampered payload is rejected')
-
-      if (alg === 'ML-DSA-65') {
-        issuerDidForJwt = issuerDid
-        console.log('\n[3] ML-DSA-65: holder presentation with ES256 key binding')
-        const presentation = await agent.sdJwtVc.present({
-          sdJwtVc: sdJwtVc.compact,
-          presentationFrame: { given_name: true },
-          verifierMetadata: {
-            audience: 'https://verifier.example',
-            issuedAt: Math.floor(Date.now() / 1000),
-            nonce: uuid(),
-          },
-        })
-        const presented = await agent.sdJwtVc.verify({
-          compactSdJwtVc: presentation,
-          keyBinding: {
-            audience: 'https://verifier.example',
-            nonce: decodeJson(presentation.split('~').pop()!.split('.')[1]).nonce,
-          },
-          requiredClaimKeys: ['given_name'],
-        })
-        if (!presented.isValid) console.log('  verify error:', presented.error)
-        assert(presented.isValid, 'presentation with ML-DSA issuer signature and ES256 KB-JWT verifies')
-      }
-    }
+    // One algorithm at a time, so the output stays readable.
+    const issuerDids = await ALGORITHMS.reduce<Promise<Partial<Record<MlDsaAlgorithm, string>>>>(
+      async (previous, alg) => ({ ...(await previous), [alg]: await checkAlgorithm(agent, alg, holderDidUrl) }),
+      Promise.resolve({}),
+    )
+    const issuerDidForJwt = issuerDids['ML-DSA-65'] as string
 
     console.log('\n[4] import an externally generated AKP key')
     const { generateKeyPairSync } = await import('node:crypto')
@@ -262,7 +264,7 @@ async function main(): Promise<void> {
     const diResult = await agent.w3cV2Credentials.verifyCredential({ credential: diVc })
     if (!diResult.isValid) console.log('  verify error:', JSON.stringify(diResult.error ?? diResult.validations))
     assert(diResult.isValid, 'Data Integrity credential verifies')
-    const tamperedDi = JSON.parse(JSON.stringify(diJson)) as { credentialSubject: { name: string } }
+    const tamperedDi = structuredClone(diJson) as { credentialSubject: { name: string } }
     tamperedDi.credentialSubject.name = 'Mallory'
     const tamperedDiResult = await agent.w3cV2Credentials.verifyCredential({
       credential: W3cV2DataIntegrityVerifiableCredential.fromObject(tamperedDi as never),

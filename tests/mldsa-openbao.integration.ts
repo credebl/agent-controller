@@ -44,6 +44,48 @@ async function transit(path: string, init?: RequestInit) {
   return response.status === 204 ? undefined : ((await response.json()) as { data: Record<string, unknown> })
 }
 
+async function checkTransitAlgorithm(agent: Agent, alg: 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87'): Promise<void> {
+  const key = await agent.kms.createKey({ type: { kty: 'AKP', alg } as never, backend: OPENBAO_KMS_BACKEND })
+  const publicJwk = key.publicJwk as unknown as { kty: string; alg: string; pub: string }
+  assert(key.keyId.startsWith('ob_') && publicJwk.kty === 'AKP' && publicJwk.alg === alg, `${alg} key in OpenBao`)
+
+  const transitKeys = await transit('keys?list=true', { method: 'LIST' })
+  const names = (transitKeys?.data.keys as string[]) ?? []
+  // Transit key names end with base64url(keyId), see OpenBaoKeyManagementService.keyName
+  const suffix = TypedArrayEncoder.toBase64Url(TypedArrayEncoder.fromUtf8String(key.keyId))
+  const transitName = names.find((name) => name.endsWith(suffix))
+  assert(Boolean(transitName), 'the key exists in Transit')
+  const transitKey = await transit(`keys/${transitName}`)
+  assert(
+    (transitKey?.data.type as string) === alg.toLowerCase().replace('ml-dsa', 'mldsa') &&
+      transitKey?.data.exportable === false,
+    `Transit key type is ${transitKey?.data.type} and not exportable`,
+  )
+
+  const data = TypedArrayEncoder.fromUtf8String(`pqc preview ${alg}`)
+  const { signature } = await agent.kms.sign({ keyId: key.keyId, algorithm: alg as never, data })
+  assert(verifyMlDsa(publicJwk as never, data, signature), `node:crypto verifies the Transit ${alg} signature`)
+  const verified = await agent.kms.verify({
+    key: { publicJwk: key.publicJwk },
+    algorithm: alg as never,
+    data,
+    signature,
+  })
+  assert(verified.verified, 'Credo verifies it too')
+
+  let mismatchRefused = false
+  try {
+    await agent.kms.sign({
+      keyId: key.keyId,
+      algorithm: (alg === 'ML-DSA-44' ? 'ML-DSA-65' : 'ML-DSA-44') as never,
+      data,
+    })
+  } catch {
+    mismatchRefused = true
+  }
+  assert(mismatchRefused, 'signing with a different ML-DSA parameter set is refused')
+}
+
 async function main(): Promise<void> {
   process.env.OPENBAO_ENABLED = 'true'
   process.env.OPENBAO_ADDRESS = ADDRESS
@@ -76,47 +118,11 @@ async function main(): Promise<void> {
     )
 
     console.log('\n[2] create ML-DSA keys in Transit, sign, verify')
-    for (const alg of ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'] as const) {
-      const key = await agent.kms.createKey({ type: { kty: 'AKP', alg } as never, backend: OPENBAO_KMS_BACKEND })
-      const publicJwk = key.publicJwk as unknown as { kty: string; alg: string; pub: string }
-      assert(key.keyId.startsWith('ob_') && publicJwk.kty === 'AKP' && publicJwk.alg === alg, `${alg} key in OpenBao`)
-
-      const transitKeys = await transit('keys?list=true', { method: 'LIST' })
-      const names = (transitKeys?.data.keys as string[]) ?? []
-      // Transit key names end with base64url(keyId), see OpenBaoKeyManagementService.keyName
-      const suffix = TypedArrayEncoder.toBase64Url(TypedArrayEncoder.fromUtf8String(key.keyId))
-      const transitName = names.find((name) => name.endsWith(suffix))
-      assert(Boolean(transitName), 'the key exists in Transit')
-      const transitKey = await transit(`keys/${transitName}`)
-      assert(
-        (transitKey?.data.type as string) === alg.toLowerCase().replace('ml-dsa', 'mldsa') &&
-          transitKey?.data.exportable === false,
-        `Transit key type is ${transitKey?.data.type} and not exportable`,
-      )
-
-      const data = TypedArrayEncoder.fromUtf8String(`pqc preview ${alg}`)
-      const { signature } = await agent.kms.sign({ keyId: key.keyId, algorithm: alg as never, data })
-      assert(verifyMlDsa(publicJwk as never, data, signature), `node:crypto verifies the Transit ${alg} signature`)
-      const verified = await agent.kms.verify({
-        key: { publicJwk: key.publicJwk },
-        algorithm: alg as never,
-        data,
-        signature,
-      })
-      assert(verified.verified, 'Credo verifies it too')
-
-      let mismatchRefused = false
-      try {
-        await agent.kms.sign({
-          keyId: key.keyId,
-          algorithm: (alg === 'ML-DSA-44' ? 'ML-DSA-65' : 'ML-DSA-44') as never,
-          data,
-        })
-      } catch {
-        mismatchRefused = true
-      }
-      assert(mismatchRefused, 'signing with a different ML-DSA parameter set is refused')
-    }
+    // One algorithm at a time, so the output stays readable.
+    await (['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'] as const).reduce(async (previous, alg) => {
+      await previous
+      await checkTransitAlgorithm(agent, alg)
+    }, Promise.resolve())
 
     console.log('\n[3] did:key and SD-JWT VC from an OpenBao ML-DSA-65 key')
     const issuerKey = await agent.kms.createKey({

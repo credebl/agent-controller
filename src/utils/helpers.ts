@@ -131,32 +131,41 @@ export function getVerificationMethod(didDocument: DidDocument): VerificationMet
   return didDocument.verificationMethod?.[0]
 }
 
+const JWK_CURVE_ALGORITHMS: Record<string, string> = {
+  'P-256': 'ES256',
+  'P-384': 'ES384',
+  'P-521': 'ES512',
+  secp256k1: 'ES256K',
+}
+
+function getAlgFromJwk(jwk: any): string | undefined {
+  // PQC preview: ML-DSA keys (kty AKP) carry their algorithm in `alg`.
+  if (jwk?.kty === 'AKP' && isMlDsaAlgorithm(jwk.alg)) return jwk.alg
+  return jwk?.crv ? JWK_CURVE_ALGORITHMS[jwk.crv] : undefined
+}
+
+function getMlDsaAlgFromMultikey(vm: VerificationMethod): string | undefined {
+  // PQC preview: did:key ML-DSA keys are Multikeys with a base64url ("u") multibase.
+  if (vm.type !== 'Multikey' || !vm.publicKeyMultibase?.startsWith('u')) return undefined
+  const alg = getPublicJwkFromVerificationMethod(vm).signatureAlgorithm
+  return isMlDsaAlgorithm(alg) ? alg : undefined
+}
+
 export function getAlgFromVerificationMethod(vm: VerificationMethod): string {
   if (vm.type === 'Ed25519VerificationKey2018' || vm.type === 'Ed25519VerificationKey2020') {
     return 'EdDSA'
   }
 
   if (vm.type === 'JsonWebKey2020' || vm.type === 'JsonWebKey2024') {
-    const jwk = vm.publicKeyJwk as any
-    // PQC preview: ML-DSA keys (kty AKP) carry their algorithm in `alg`.
-    if (jwk?.kty === 'AKP' && isMlDsaAlgorithm(jwk.alg)) return jwk.alg
-    if (jwk?.crv === 'P-256') return 'ES256'
-    if (jwk?.crv === 'P-384') return 'ES384'
-    if (jwk?.crv === 'P-521') return 'ES512'
-    if (jwk?.crv === 'secp256k1') return 'ES256K'
+    const alg = getAlgFromJwk(vm.publicKeyJwk)
+    if (alg) return alg
   }
 
   if (vm.type === 'EcdsaSecp256k1VerificationKey2019') {
     return 'ES256K'
   }
 
-  // PQC preview: did:key ML-DSA keys are Multikeys with a base64url ("u") multibase.
-  if (vm.type === 'Multikey' && vm.publicKeyMultibase?.startsWith('u')) {
-    const alg = getPublicJwkFromVerificationMethod(vm).signatureAlgorithm
-    if (isMlDsaAlgorithm(alg)) return alg
-  }
-
-  return 'EdDSA'
+  return getMlDsaAlgFromMultikey(vm) ?? 'EdDSA'
 }
 
 export async function fetchWithTimeout(resource: string, options: any = {}) {

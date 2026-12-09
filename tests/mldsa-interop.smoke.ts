@@ -22,7 +22,6 @@ import {
   KeyDidResolver,
   LogLevel,
   SdJwtVcModule,
-  TypedArrayEncoder,
   W3cV2Credential,
   W3cV2DataIntegrityVerifiableCredential,
 } from '@credo-ts/core'
@@ -215,7 +214,8 @@ async function main(): Promise<void> {
       (verified.sdJwtVc?.prettyClaims as { given_name?: string })?.given_name === 'Bob',
       'the disclosed claim is read',
     )
-    const tampered = `${nh}.${np}.${b64u(ml_dsa87.sign(Buffer.from(`${nh}.${np}x`), nobleKey.secretKey))}~${nobleDisclosure}~`
+    const otherSignature = b64u(ml_dsa87.sign(Buffer.from(`${nh}.${np}x`), nobleKey.secretKey))
+    const tampered = `${nh}.${np}.${otherSignature}~${nobleDisclosure}~`
     assert(
       !(await agent.sdJwtVc.verify({ compactSdJwtVc: tampered })).isValid,
       'a signature over other bytes is rejected',

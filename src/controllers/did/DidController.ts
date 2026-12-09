@@ -1326,7 +1326,9 @@ export class DidController extends Controller {
       ? { kty: 'AKP', alg: mlDsaAlgorithm }
       : getTypeFromCurve(keyType as KeyAlgorithm)
     const openBao = openBaoBackendForDidMethod('key')
-    const backend = openBao && openBaoBackendForCreate(type) ? openBao : mlDsaAlgorithm ? NODE_KMS_BACKEND : undefined
+    let backend: string | undefined
+    if (openBao && openBaoBackendForCreate(type)) backend = openBao
+    else if (mlDsaAlgorithm) backend = NODE_KMS_BACKEND
     const { keyId } = await agent.kms.createKey({
       type,
       ...(backend ? { backend } : {}),
