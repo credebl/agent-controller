@@ -39,6 +39,9 @@
     "test:mldsa-node-kms": "node -r ts-node/register/transpile-only tests/mldsa-node-kms.smoke.ts",
     "test:mldsa-oid4vc": "node -r ts-node/register/transpile-only tests/mldsa-oid4vc.smoke.ts",
     "test:mldsa-openbao": "node -r ts-node/register/transpile-only tests/mldsa-openbao.integration.ts",
+    "test:mldsa-status-list": "node -r ts-node/register/transpile-only tests/mldsa-status-list.smoke.ts",
+    "test:mldsa-key-import": "node -r ts-node/register/transpile-only tests/mldsa-key-import.smoke.ts",
+    "test:mldsa-interop": "node -r ts-node/register/transpile-only tests/mldsa-interop.smoke.ts",
     "test:bitstring-status-list": "node -r ts-node/register/transpile-only tests/bitstring-status-list.integration.ts",
     "test:integration": "OPENBAO_INTEGRATION=1 jest --config jest.integration.config.ts --runInBand",
     "test:no-indy": "bun run build && NO_INDY_LEDGER_INTEGRATION=1 jest --config jest.integration.config.ts --runInBand e2e/no-indy-ledger",
@@ -104,6 +107,7 @@
   "devDependencies": {
     "@changesets/changelog-github": "0.7.0",
     "@changesets/cli": "2.31.1",
+    "@noble/post-quantum": "0.7.1",
     "@peculiar/x509": "^2.0.0",
     "@types/body-parser": "^1.19.5",
     "@types/cors": "^2.8.18",

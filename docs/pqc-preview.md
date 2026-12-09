@@ -22,23 +22,23 @@ You need Node.js 24.7 or later (OpenSSL 3.5+). The container image uses Node.js 
 
 ## What works
 
-| Area                                | ML-DSA support                                                                                                                 |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Key types                           | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`; JWK `kty: "AKP"` ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964))                   |
-| `did:key`                           | Multikey with a base64url (`u…`) multibase                                                                                     |
-| `did:web`                           | `JsonWebKey2020` with an AKP key                                                                                               |
-| `did:jwk`                           | AKP JWK                                                                                                                        |
-| SD-JWT VC (`dc+sd-jwt`)             | issuer signature, holder key binding (KB-JWT)                                                                                  |
-| W3C VCDM 2.0 `vc+jwt`               | issuer signature                                                                                                               |
-| W3C Data Integrity                  | `mldsa44-jcs-2024` cryptosuite (`di_vc`), ML-DSA-44 only                                                                       |
-| OID4VCI                             | issuer metadata, credential signing, holder proof of possession                                                                |
-| OID4VP                              | presentation (KB-JWT) and verification                                                                                         |
-| Status lists                        | the signer picks the ML-DSA `alg` of the issuer DID (not yet covered by a test)                                                |
-| KMS: Node                           | create, import, sign, verify                                                                                                   |
-| KMS: OpenBao Transit                | create, sign; verification is local (OpenBao 2.7+, `OPENBAO_MLDSA_ENABLED=true`)                                               |
-| KMS: Askar                          | not supported: Askar has no ML-DSA keys                                                                                        |
-| mdoc / ISO 18013-5                  | **not supported**: the standard allows only ECDSA and EdDSA, so X.509 document signer certificates and COSE refuse ML-DSA keys |
-| JSON-LD `ldp_vc` (2018/2020 suites) | not supported: those suites are Ed25519 only                                                                                   |
+| Area                                | ML-DSA support                                                                                                                                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Key types                           | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`; JWK `kty: "AKP"` ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964))                                                                          |
+| `did:key`                           | Multikey with a base64url (`u…`) multibase                                                                                                                                            |
+| `did:web`                           | `JsonWebKey2020` with an AKP key                                                                                                                                                      |
+| `did:jwk`                           | AKP JWK                                                                                                                                                                               |
+| SD-JWT VC (`dc+sd-jwt`)             | issuer signature, holder key binding (KB-JWT)                                                                                                                                         |
+| W3C VCDM 2.0 `vc+jwt`               | issuer signature                                                                                                                                                                      |
+| W3C Data Integrity                  | `mldsa44-jcs-2024` cryptosuite (`di_vc`), ML-DSA-44 only                                                                                                                              |
+| OID4VCI                             | issuer metadata, credential signing, holder proof of possession                                                                                                                       |
+| OID4VP                              | presentation (KB-JWT) and verification                                                                                                                                                |
+| Status lists                        | Token Status List (`statuslist+jwt`) is signed and revoked with the issuer's ML-DSA key. W3C Bitstring Status List is refused with a clear error: its JSON-LD suites are Ed25519 only |
+| KMS: Node                           | create, import, sign, verify                                                                                                                                                          |
+| KMS: OpenBao Transit                | create, sign; verification is local (OpenBao 2.7+, `OPENBAO_MLDSA_ENABLED=true`)                                                                                                      |
+| KMS: Askar                          | not supported: Askar has no ML-DSA keys                                                                                                                                               |
+| mdoc / ISO 18013-5                  | **not supported**: the standard allows only ECDSA and EdDSA, so X.509 document signer certificates and COSE refuse ML-DSA keys                                                        |
+| JSON-LD `ldp_vc` (2018/2020 suites) | not supported: those suites are Ed25519 only                                                                                                                                          |
 
 ## Create an ML-DSA DID
 
@@ -57,9 +57,9 @@ You need Node.js 24.7 or later (OpenSSL 3.5+). The container image uses Node.js 
 - With a `seed`, the key pair is derived from it (FIPS 204 key generation from a 32 byte seed), so the same seed gives
   the same DID. The seed must be exactly 32 bytes.
 - An existing ML-DSA key can be imported for a new `did:key` or `did:web` as an AKP private JWK (`kty`, `alg`, `pub`,
-  `priv`) or a PKCS#8 PEM. Imported ML-DSA keys go to the Node KMS. The tests use the plaintext import
-  (`ALLOW_PLAINTEXT_KEY_IMPORT=true`); the encrypted import decrypts to the same parser but has no ML-DSA test yet,
-  and neither has importing an existing `did:web` document (`POST /dids/web/import`) with ML-DSA keys.
+  `priv`) or a PKCS#8 PEM, through the encrypted key import (`POST /dids/import/session`). An externally hosted
+  `did:web` document with ML-DSA `JsonWebKey2020` verification methods can be imported with `POST /dids/web/import`.
+  Imported ML-DSA keys go to the Node KMS.
 
 Which variant to use:
 
@@ -81,6 +81,10 @@ Nothing extra is needed once the issuer DID has an ML-DSA key: credentials signe
   verification method.
 
 ## Interoperability and sizes
+
+Everything the agent signs (SD-JWT VC, KB-JWT, Data Integrity proofs, did:key encoding, seed key generation) has been
+checked against `@noble/post-quantum`, an independent ML-DSA implementation, and the agent verifies credentials that
+implementation signs (`bun run test:mldsa-interop`). It has not yet been tried with a third-party wallet or verifier.
 
 Few wallets and verifiers accept ML-DSA today. Issue ML-DSA credentials to parties that you know accept them, and keep
 classical keys for everything else. A DID can only have one key type per verification method; an issuer that needs to
@@ -138,7 +142,10 @@ OpenBao backend extends the OpenBao adapter (`src/utils/kms/mlDsaOpenBaoKms.ts`)
 ## Tests
 
 ```sh
-bun run test:mldsa-node-kms   # KMS, did:jwk, did:key, SD-JWT VC, vc+jwt, Data Integrity, mdoc refusal
-bun run test:mldsa-oid4vc     # REST DID creation, OID4VCI issuance and OID4VP verification, all ML-DSA
-bun run test:mldsa-openbao    # needs an OpenBao 2.7+ dev server, see the file header
+bun run test:mldsa-node-kms     # KMS, did:jwk, did:key, SD-JWT VC, vc+jwt, Data Integrity, mdoc refusal
+bun run test:mldsa-oid4vc       # REST DID creation, OID4VCI issuance and OID4VP verification, all ML-DSA
+bun run test:mldsa-key-import   # encrypted key import for did:key / did:web, POST /dids/web/import
+bun run test:mldsa-status-list  # Token Status List create/revoke, Bitstring refusal
+bun run test:mldsa-interop      # checks against @noble/post-quantum, an independent ML-DSA implementation
+bun run test:mldsa-openbao      # needs an OpenBao 2.7+ dev server, see the file header
 ```
