@@ -36,6 +36,10 @@ export function extractPresentationCredentials(presentation: any): Array<JsonObj
         if (typeof credential?.encoded === 'string') {
           return credential.encoded
         }
+        // LdpVpV2 (src/vc-jsonld/oid4vpV2.ts) wraps each VCDM 2.0 ldp_vc credential as { jsonCredential }
+        if (credential?.jsonCredential && typeof credential.jsonCredential === 'object') {
+          return credential.jsonCredential as JsonObject
+        }
         if (typeof credential?.toJson === 'function') {
           return credential.toJson() as JsonObject
         }

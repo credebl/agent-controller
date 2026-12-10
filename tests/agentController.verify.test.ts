@@ -6,6 +6,10 @@ import { CREDENTIALS_V2_CONTEXT_URL } from '../src/vc-jsonld/constants'
 import { verifyV2Credential } from '../src/vc-jsonld/verifyV2Credential'
 
 jest.mock('@credo-ts/core', () => ({
+  asArray: (value: unknown) => (value === undefined ? [] : Array.isArray(value) ? value : [value]),
+  W3cV2DataIntegrityVerifiableCredential: {
+    fromObject: jest.fn((securedCredential: unknown) => ({ securedCredential })),
+  },
   JsonTransformer: { fromJSON: jest.fn((value: unknown) => value) },
   W3cJsonLdVerifiableCredential: class W3cJsonLdVerifiableCredential {},
   TypedArrayEncoder: { toBase58: jest.fn() },
@@ -40,6 +44,16 @@ const V1_CREDENTIAL = {
   credentialSubject: { id: 'did:web:holder.example' },
 }
 const V2_CREDENTIAL = { ...V1_CREDENTIAL, '@context': [CREDENTIALS_V2_CONTEXT_URL] }
+const V2_DATA_INTEGRITY_CREDENTIAL = {
+  ...V2_CREDENTIAL,
+  credentialStatus: {
+    type: 'BitstringStatusListEntry',
+    statusPurpose: 'revocation',
+    statusListIndex: '1',
+    statusListCredential: 'https://status.example.com/status-lists/1',
+  },
+  proof: { type: 'DataIntegrityProof', cryptosuite: 'eddsa-jcs-2022', proofValue: 'z123' },
+}
 const BITSTRING_CREDENTIAL = {
   ...V1_CREDENTIAL,
   credentialStatus: {
@@ -147,6 +161,39 @@ describe('AgentController.verifyCredential', () => {
     expect(verifyV2Mock).toHaveBeenCalledWith(request.agent.context, { credential: V2_CREDENTIAL })
     expect(request.agent.w3cCredentials.verifyCredential).not.toHaveBeenCalled()
     expect(result).toEqual({ isValid: true, verified: true, verifier: 'v2-direct', revocation: STATUS_OK })
+  })
+
+  it('verifies a VCDM 2.0 DataIntegrityProof credential with the Credo v2 API and checks its status', async () => {
+    const request = makeRequest()
+
+    const result = await controller.verifyCredential(request, { credential: V2_DATA_INTEGRITY_CREDENTIAL })
+
+    expect(request.agent.w3cV2Credentials.verifyCredential).toHaveBeenCalledWith({
+      credential: { securedCredential: V2_DATA_INTEGRITY_CREDENTIAL },
+      verifyCredentialStatus: false,
+    })
+    expect(verifyV2Mock).not.toHaveBeenCalled()
+    expect(verifyBitstringMock).toHaveBeenCalledWith(request.agent.context, V2_DATA_INTEGRITY_CREDENTIAL)
+    expect(result).toEqual({ isValid: true, verified: true, verifier: 'v2', revocation: STATUS_OK })
+  })
+
+  it('marks a revoked VCDM 2.0 DataIntegrityProof credential as invalid', async () => {
+    const request = makeRequest()
+    verifyBitstringMock.mockResolvedValue({ ...STATUS_OK, revoked: true })
+
+    const result = await controller.verifyCredential(request, { credential: V2_DATA_INTEGRITY_CREDENTIAL })
+
+    expect(result).toMatchObject({ isValid: false, verified: false, revocation: { revoked: true } })
+  })
+
+  it('keeps VCDM 2.0 credentials with a legacy Ed25519 proof on the V2 helper', async () => {
+    const request = makeRequest()
+    const credential = { ...V2_CREDENTIAL, proof: { type: 'Ed25519Signature2018', jws: 'a..b' } }
+
+    await controller.verifyCredential(request, { credential })
+
+    expect(verifyV2Mock).toHaveBeenCalledWith(request.agent.context, { credential })
+    expect(request.agent.w3cV2Credentials.verifyCredential).not.toHaveBeenCalled()
   })
 
   it('detects a VCDM 2.0 compact JWT from its payload context', async () => {
