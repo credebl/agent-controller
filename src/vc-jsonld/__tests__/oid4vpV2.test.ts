@@ -1,15 +1,22 @@
-jest.mock('@credo-ts/core', () => ({
-  asArray: (value: unknown) => (value === undefined ? [] : Array.isArray(value) ? value : [value]),
-  ClaimFormat: { LdpVp: 'ldp_vp', JwtVp: 'jwt_vp' },
-  DcqlService: class DcqlService {},
-  GenericRecordsApi: class GenericRecordsApi {},
-}))
+jest.mock('@credo-ts/core', () => {
+  class W3cV2CredentialService {}
+  Object.assign(W3cV2CredentialService.prototype, {
+    verifyPresentation: jest.fn(async () => ({ isValid: true, from: 'credo' })),
+  })
+  return {
+    asArray: (value: unknown) => (value === undefined ? [] : Array.isArray(value) ? value : [value]),
+    ClaimFormat: { LdpVp: 'ldp_vp', JwtVp: 'jwt_vp' },
+    DcqlService: class DcqlService {},
+    GenericRecordsApi: class GenericRecordsApi {},
+    W3cV2CredentialService,
+  }
+})
 
 jest.mock('@credo-ts/openid4vc', () => {
   class OpenId4VpVerifierService {}
   Object.assign(OpenId4VpVerifierService.prototype, {
-    verifyPresentation: jest.fn(async () => ({ verified: true, presentation: 'credo' })),
-    decodePresentation: jest.fn(),
+    verifyPresentation: jest.fn(),
+    decodePresentation: jest.fn(() => 'credo-decoded'),
   })
   return { OpenId4VpVerifierService }
 })
@@ -22,92 +29,76 @@ jest.mock('../v2Presentation', () => ({
   verifyV2Presentation: jest.fn(),
 }))
 
+import { W3cV2CredentialService } from '@credo-ts/core'
 import { OpenId4VpVerifierService } from '@credo-ts/openid4vc'
 
 import { LdpVpV2, installOpenId4VpV2Ldp } from '../oid4vpV2'
 import { verifyV2Presentation } from '../v2Presentation'
 
+type AnyFn = (...args: unknown[]) => unknown
+
 const verifyV2Mock = verifyV2Presentation as jest.Mock
-const credential = {
-  credentialSubject: { id: 'did:key:holder' },
-  credentialStatus: { type: 'BitstringStatusListEntry' },
-}
+const verifierPrototype = OpenId4VpVerifierService.prototype as unknown as Record<string, AnyFn>
+const v2ServicePrototype = W3cV2CredentialService.prototype as unknown as Record<string, AnyFn>
+const credoVerifyPresentation = verifierPrototype.verifyPresentation
+const credoV2VerifyPresentation = v2ServicePrototype.verifyPresentation
+
 const vcdm2Presentation = {
   '@context': ['https://www.w3.org/ns/credentials/v2'],
   type: ['VerifiablePresentation'],
-  verifiableCredential: [credential],
+  verifiableCredential: [{ credentialSubject: { id: 'did:key:holder' } }],
 }
-const verificationSession = { id: 'session-1' }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const agentContext = {} as any
 
 installOpenId4VpV2Ldp()
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const verifyPresentation = (OpenId4VpVerifierService.prototype as any).verifyPresentation as (
-  ...args: unknown[]
-) => Promise<{ verified: boolean; reason?: string; presentation?: unknown }>
-
-const verify = (hook?: jest.Mock, presentation: unknown = vcdm2Presentation, format = 'ldp_vp') =>
-  verifyPresentation.call({ config: { verifyW3cCredentialStatus: hook } }, agentContext, {
-    format,
-    presentation,
-    nonce: 'nonce',
-    audience: 'aud',
-    verificationSession,
-  })
 
 beforeEach(() => verifyV2Mock.mockReset())
 
-describe('OID4VP verification of VCDM 2.0 ldp_vp', () => {
-  it('runs the credential status hook after the signatures verify', async () => {
-    verifyV2Mock.mockResolvedValue({ isValid: true })
-    const hook = jest.fn().mockResolvedValue({ verified: true })
-
-    const result = await verify(hook)
-
-    expect(result.verified).toBe(true)
-    expect(result.presentation).toBeInstanceOf(LdpVpV2)
-    expect(hook).toHaveBeenCalledWith(agentContext, {
-      presentation: result.presentation,
-      format: 'ldp_vp',
-      verificationSession,
-    })
+describe('installOpenId4VpV2Ldp verifier side', () => {
+  it("leaves Credo's OID4VP verifyPresentation in place, so Credo runs the status hook", () => {
+    expect(verifierPrototype.verifyPresentation).toBe(credoVerifyPresentation)
   })
 
-  it('fails a presentation whose credential status check fails', async () => {
-    verifyV2Mock.mockResolvedValue({ isValid: true })
-    const hook = jest.fn().mockResolvedValue({ verified: false, reason: 'Credential status is revocation' })
-
-    await expect(verify(hook)).resolves.toEqual({
-      verified: false,
-      reason: 'Credential status check failed. Credential status is revocation',
-    })
+  it('decodes a VCDM 2.0 ldp_vp as LdpVpV2 and leaves other presentations to Credo', () => {
+    expect(
+      verifierPrototype.decodePresentation(agentContext, { format: 'ldp_vp', presentation: vcdm2Presentation }),
+    ).toBeInstanceOf(LdpVpV2)
+    expect(
+      verifierPrototype.decodePresentation(agentContext, {
+        format: 'ldp_vp',
+        presentation: { '@context': ['https://www.w3.org/2018/credentials/v1'] },
+      }),
+    ).toBe('credo-decoded')
   })
 
-  it('does not check status when the signatures do not verify', async () => {
-    verifyV2Mock.mockResolvedValue({ isValid: false, error: new Error('bad proof') })
-    const hook = jest.fn()
+  it('verifies the proofs of an LdpVpV2 with the VCDM 2.0 JSON-LD verifier', async () => {
+    const outcome = { isValid: false, error: new Error('bad proof') }
+    verifyV2Mock.mockResolvedValue(outcome)
 
-    const result = await verify(hook)
-
-    expect(result).toMatchObject({
-      verified: false,
-      reason: 'Error occurred during verification of presentation. bad proof',
+    const result = await v2ServicePrototype.verifyPresentation(agentContext, {
+      presentation: new LdpVpV2(vcdm2Presentation),
+      challenge: 'nonce',
+      domain: 'aud',
+      trustedIssuers: jest.fn(),
     })
-    expect(hook).not.toHaveBeenCalled()
+
+    expect(verifyV2Mock).toHaveBeenCalledWith(agentContext, {
+      presentation: vcdm2Presentation,
+      challenge: 'nonce',
+      domain: 'aud',
+    })
+    expect(result).toBe(outcome)
   })
 
-  it('verifies without a status check when no hook is configured', async () => {
-    verifyV2Mock.mockResolvedValue({ isValid: true })
-    await expect(verify(undefined)).resolves.toMatchObject({ verified: true })
-  })
+  it("leaves other presentations to Credo's W3cV2CredentialService", async () => {
+    const options = { presentation: { '@context': ['https://www.w3.org/ns/credentials/v2'], proof: {} } }
 
-  it('leaves other presentations to Credo', async () => {
-    const hook = jest.fn()
-    await expect(verify(hook, 'header.payload.signature', 'jwt_vp')).resolves.toEqual({
-      verified: true,
-      presentation: 'credo',
+    await expect(v2ServicePrototype.verifyPresentation(agentContext, options)).resolves.toEqual({
+      isValid: true,
+      from: 'credo',
     })
+    expect(credoV2VerifyPresentation).toHaveBeenCalledWith(agentContext, options)
     expect(verifyV2Mock).not.toHaveBeenCalled()
   })
 })

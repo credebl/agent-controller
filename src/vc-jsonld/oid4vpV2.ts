@@ -1,16 +1,12 @@
 import type { AgentContext, JsonObject, GenericRecord } from '@credo-ts/core'
 
-import { ClaimFormat, DcqlService, GenericRecordsApi, asArray } from '@credo-ts/core'
+import { ClaimFormat, DcqlService, GenericRecordsApi, W3cV2CredentialService, asArray } from '@credo-ts/core'
 import { OpenId4VpVerifierService } from '@credo-ts/openid4vc'
 
 import { LDP_VC_V2_RECORD_TAG } from './ldpV2Record'
 import { getExpandedTypes, isVcdm2Presentation, signV2Presentation, verifyV2Presentation } from './v2Presentation'
 
 type AnyFn = (...args: any[]) => any
-type VerifyW3cCredentialStatus = (
-  agentContext: AgentContext,
-  options: { presentation: unknown; format: string; verificationSession: unknown },
-) => Promise<{ verified: boolean; reason?: string }>
 
 function subjectIdsOf(credential: JsonObject): string[] {
   return asArray(credential.credentialSubject)
@@ -108,7 +104,8 @@ let installed = false
  * Lets Credo's OID4VP DCQL flow match, present and verify VCDM 2.0 `ldp_vc` credentials. Credo only knows how to
  * handle VCDM 1.1 JSON-LD credentials there, so the pieces that touch them are wrapped:
  * - holder: DCQL credential lookup (adds the stored VCDM 2.0 credentials) and presentation creation;
- * - verifier: presentation decoding and verification, plus the DCQL claim extraction for a verified presentation.
+ * - verifier: presentation decoding, the presentation's proof check (W3cV2CredentialService.verifyPresentation),
+ *   and the DCQL claim extraction for a verified presentation. Credo's verifyPresentation itself is not replaced.
  * Everything that is not a VCDM 2.0 `ldp_vc` goes to Credo unchanged.
  */
 export function installOpenId4VpV2Ldp(): void {
@@ -206,46 +203,19 @@ export function installOpenId4VpV2Ldp(): void {
     return decodePresentation.call(this, agentContext, options)
   }
 
-  const verifyPresentation = verifier.verifyPresentation
-  verifier.verifyPresentation = async function (
-    this: { config?: { verifyW3cCredentialStatus?: VerifyW3cCredentialStatus } },
-    agentContext: AgentContext,
-    options: any,
-  ) {
-    if (options.format !== ClaimFormat.LdpVp || !isVcdm2Presentation(options.presentation)) {
-      return verifyPresentation.call(this, agentContext, options)
+  // Credo's verifyPresentation sends an ldp_vp with the VCDM 2.0 context through decodePresentation (above, which
+  // returns an LdpVpV2) and then W3cV2CredentialService.verifyPresentation, which only knows DataIntegrityProof.
+  // Only that call is replaced, so Credo's own flow, including the verifyW3cCredentialStatus hook, still runs.
+  const v2CredentialService = W3cV2CredentialService.prototype as unknown as Record<string, AnyFn>
+  const verifyV2CredentialPresentation = v2CredentialService.verifyPresentation
+  v2CredentialService.verifyPresentation = async function (this: unknown, agentContext: AgentContext, options: any) {
+    if (!(options.presentation instanceof LdpVpV2)) {
+      return verifyV2CredentialPresentation.call(this, agentContext, options)
     }
-    const result = await verifyV2Presentation(agentContext, {
-      presentation: options.presentation,
-      challenge: options.nonce,
-      domain: options.audience,
+    return verifyV2Presentation(agentContext, {
+      presentation: options.presentation.presentation,
+      challenge: options.challenge,
+      domain: options.domain,
     })
-    if (!result.isValid) {
-      const detail = result.error ? ` ${result.error.message}` : ''
-      return {
-        verified: false,
-        reason: `Error occurred during verification of presentation.${detail}`,
-        cause: result.error,
-      }
-    }
-    const presentation = new LdpVpV2(options.presentation)
-
-    // Credo runs the verifier's verifyW3cCredentialStatus hook after verifying an ldp_vp; this replacement
-    // skips Credo's verification, so it has to run the hook too, or revoked VCDM 2.0 credentials would pass.
-    const verifyStatus = this.config?.verifyW3cCredentialStatus
-    if (verifyStatus) {
-      const status = await verifyStatus(agentContext, {
-        presentation,
-        format: options.format,
-        verificationSession: options.verificationSession,
-      })
-      if (!status.verified) {
-        return {
-          verified: false,
-          reason: `Credential status check failed.${status.reason ? ` ${status.reason}` : ''}`,
-        }
-      }
-    }
-    return { verified: true, presentation }
   }
 }
