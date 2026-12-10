@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.5
+
+### Patch Changes
+
+- [#541](https://github.com/credebl/agent-controller/pull/541) [`f7c6b0f`](https://github.com/credebl/agent-controller/commit/f7c6b0fd85afc238f082e287a3450bbe3ae23f2f) Thanks [@ankita-p17](https://github.com/ankita-p17)! - The OpenID4VP verifier now checks the Bitstring Status List of W3C credentials (`ldp_vc` VCDM 1.1 and 2.0, `jwt_vc_json`, `jwt_vc_json-ld`) when it verifies a `direct_post` response: a revoked credential, or a status list that cannot be read, fails the presentation with the list and index in the error. Before, a revoked VCDM 2.0 `ldp_vc` verified, and a JWT or VCDM 1.1 credential with any `credentialStatus` always failed. Patches to `@credo-ts/openid4vc` (a `verifyW3cCredentialStatus` verifier option) and `@credo-ts/core` (JSON-LD presentations honour `verifyCredentialStatus`) make this possible.
+
+- [#544](https://github.com/credebl/agent-controller/pull/544) [`c2b7fb2`](https://github.com/credebl/agent-controller/commit/c2b7fb29a26b6c4c0d1fce15bcb10520e1b818a1) Thanks [@ankita-p17](https://github.com/ankita-p17)! - VCDM 2.0 `ldp_vc` credentials now get their Bitstring Status List checked. OpenID4VP verification rejects a revoked VCDM 2.0 credential signed with `Ed25519Signature2018`, which before passed verification. `POST /agent/credential/verify` now verifies VCDM 2.0 credentials with a `DataIntegrityProof` (such as `eddsa-jcs-2022`) and checks their status, instead of failing with "Unsupported VCDM 2.0 proof type".
+
 ## 2.3.4
 
 ### Patch Changes
