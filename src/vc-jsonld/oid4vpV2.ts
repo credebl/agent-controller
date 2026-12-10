@@ -7,6 +7,10 @@ import { LDP_VC_V2_RECORD_TAG } from './ldpV2Record'
 import { getExpandedTypes, isVcdm2Presentation, signV2Presentation, verifyV2Presentation } from './v2Presentation'
 
 type AnyFn = (...args: any[]) => any
+type VerifyW3cCredentialStatus = (
+  agentContext: AgentContext,
+  options: { presentation: unknown; format: string; verificationSession: unknown },
+) => Promise<{ verified: boolean; reason?: string }>
 
 function subjectIdsOf(credential: JsonObject): string[] {
   return asArray(credential.credentialSubject)
@@ -203,7 +207,11 @@ export function installOpenId4VpV2Ldp(): void {
   }
 
   const verifyPresentation = verifier.verifyPresentation
-  verifier.verifyPresentation = async function (this: unknown, agentContext: AgentContext, options: any) {
+  verifier.verifyPresentation = async function (
+    this: { config?: { verifyW3cCredentialStatus?: VerifyW3cCredentialStatus } },
+    agentContext: AgentContext,
+    options: any,
+  ) {
     if (options.format !== ClaimFormat.LdpVp || !isVcdm2Presentation(options.presentation)) {
       return verifyPresentation.call(this, agentContext, options)
     }
@@ -220,6 +228,24 @@ export function installOpenId4VpV2Ldp(): void {
         cause: result.error,
       }
     }
-    return { verified: true, presentation: new LdpVpV2(options.presentation) }
+    const presentation = new LdpVpV2(options.presentation)
+
+    // Credo runs the verifier's verifyW3cCredentialStatus hook after verifying an ldp_vp; this replacement
+    // skips Credo's verification, so it has to run the hook too, or revoked VCDM 2.0 credentials would pass.
+    const verifyStatus = this.config?.verifyW3cCredentialStatus
+    if (verifyStatus) {
+      const status = await verifyStatus(agentContext, {
+        presentation,
+        format: options.format,
+        verificationSession: options.verificationSession,
+      })
+      if (!status.verified) {
+        return {
+          verified: false,
+          reason: `Credential status check failed.${status.reason ? ` ${status.reason}` : ''}`,
+        }
+      }
+    }
+    return { verified: true, presentation }
   }
 }
