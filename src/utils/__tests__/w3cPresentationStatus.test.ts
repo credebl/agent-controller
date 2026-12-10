@@ -26,6 +26,13 @@ describe('extractPresentationCredentials', () => {
     expect(
       extractPresentationCredentials({ securedPresentation: { verifiableCredential: [credential('v2')] } }),
     ).toEqual([credential('v2')])
+    expect(
+      extractPresentationCredentials({
+        verifiableCredential: [
+          { claimFormat: 'ldp_vc', jsonCredential: credential('v2-ldp'), credentialSubjectIds: [] },
+        ],
+      }),
+    ).toEqual([credential('v2-ldp')])
     expect(extractPresentationCredentials({})).toEqual([])
   })
 })

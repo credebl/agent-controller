@@ -20,6 +20,7 @@ import {
   verkeyToPublicJwk,
   getKmsKeyIdForVerifiacationMethod,
   getPublicJwkFromVerificationMethod,
+  W3cV2DataIntegrityVerifiableCredential,
   type VerificationMethod,
 } from '@credo-ts/core'
 import { Controller, Get, Route, Tags, Security, Request, Post, Body, Query } from '@tsoa/runtime'
@@ -33,6 +34,7 @@ import { BadRequestError } from '../../errors/errors'
 import { verifyBitstringStatus } from '../../utils/bitstringStatusVerifier'
 import { ALGORITHM_MAP } from '../../utils/constant'
 import { CREDENTIALS_V2_CONTEXT_URL } from '../../vc-jsonld/constants'
+import { hasDataIntegrityProof } from '../../vc-jsonld/ldpV2Record'
 import { verifyV2Credential } from '../../vc-jsonld/verifyV2Credential'
 
 const BITSTRING_STATUS_LIST_ENTRY_TYPE = 'BitstringStatusListEntry'
@@ -276,6 +278,12 @@ export class AgentController extends Controller {
               isValid: boolean
               [key: string]: unknown
             })
+      } else if (isV2 && hasDataIntegrityProof(credential)) {
+        // DataIntegrityProof (e.g. eddsa-jcs-2022) is verified by Credo; the status is checked below.
+        signedCred = await request.agent.w3cV2Credentials.verifyCredential({
+          credential: W3cV2DataIntegrityVerifiableCredential.fromObject(credential),
+          ...credoVerificationOptions,
+        })
       } else if (isV2) {
         if (credentialOptions.trustedIssuers !== undefined) {
           throw new BadRequestError('"trustedIssuers" is not supported for VCDM 2.0 JSON-LD credentials.')

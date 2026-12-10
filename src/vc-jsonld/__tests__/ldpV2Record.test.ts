@@ -47,11 +47,16 @@ describe('hasDataIntegrityProof', () => {
   })
 
   it('is false for legacy signature suites, mixed or missing proofs, and non-objects', () => {
+    expect(hasDataIntegrityProof({ proof: { type: 'Ed25519Signature2018' } })).toBe(false)
     expect(hasDataIntegrityProof({ proof: { type: 'Ed25519Signature2020' } })).toBe(false)
     expect(hasDataIntegrityProof({ proof: [{ type: 'DataIntegrityProof' }, { type: 'Ed25519Signature2018' }] })).toBe(
       false,
     )
+    expect(hasDataIntegrityProof({ proof: [{ type: 'DataIntegrityProof' }, { type: 'Ed25519Signature2020' }] })).toBe(
+      false,
+    )
     expect(hasDataIntegrityProof({})).toBe(false)
+    expect(hasDataIntegrityProof(undefined)).toBe(false)
     expect(hasDataIntegrityProof('x')).toBe(false)
   })
 })
