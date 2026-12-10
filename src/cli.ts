@@ -80,6 +80,7 @@ interface Parsed {
   'openbao-health-check': boolean
   'openbao-did-key-enabled': boolean
   'openbao-did-web-enabled': boolean
+  'openbao-mldsa-enabled': boolean
 }
 
 interface InboundTransport {
@@ -245,6 +246,11 @@ async function parseArguments(): Promise<Parsed> {
       default: envBoolean('OPENBAO_DID_WEB_ENABLED'),
       description: 'Opt in to importing did:web keys in OpenBao.',
     })
+    .option('openbao-mldsa-enabled', {
+      boolean: true,
+      default: envBoolean('OPENBAO_MLDSA_ENABLED'),
+      description: 'PQC preview: create ML-DSA keys in OpenBao Transit (OpenBao 2.7+, needs PQC_PREVIEW_ENABLED=true).',
+    })
     .config()
     .env('AFJ_REST')
     .parseAsync() as Promise<Parsed>
@@ -268,6 +274,7 @@ function openBaoConfigFromParsed(parsed: Parsed): OpenBaoKmsConfig {
     healthCheck: parsed['openbao-health-check'],
     didKeyEnabled: parsed['openbao-did-key-enabled'],
     didWebEnabled: parsed['openbao-did-web-enabled'],
+    mlDsaEnabled: parsed['openbao-mldsa-enabled'],
   }
 }
 

@@ -10,15 +10,16 @@ Unseal options, PostgreSQL storage, disaster recovery, and the key-rotation proh
 
 ## What goes to OpenBao
 
-| Flow                        | Key types                         | Backend                                          |
-| --------------------------- | --------------------------------- | ------------------------------------------------ |
-| `did:x509` import           | Ed25519, P-256, P-384, P-521, RSA | OpenBao when enabled                             |
-| X.509 create/import         | Ed25519, P-256, P-384, P-521, RSA | OpenBao when enabled                             |
-| `did:key` (opt-in)          | Ed25519                           | OpenBao only with `OPENBAO_DID_KEY_ENABLED=true` |
-| `did:web` (opt-in)          | Ed25519                           | OpenBao only with `OPENBAO_DID_WEB_ENABLED=true` |
-| OID4VC, status lists        | whatever the issuing DID uses     | Routed by the DID's existing key binding         |
-| Indy DIDs, DIDComm, routing | Ed25519 / X25519                  | Always Askar                                     |
-| secp256k1                   | secp256k1                         | Always Askar                                     |
+| Flow                        | Key types                         | Backend                                                                                                                                      |
+| --------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `did:x509` import           | Ed25519, P-256, P-384, P-521, RSA | OpenBao when enabled                                                                                                                         |
+| X.509 create/import         | Ed25519, P-256, P-384, P-521, RSA | OpenBao when enabled                                                                                                                         |
+| `did:key` (opt-in)          | Ed25519                           | OpenBao only with `OPENBAO_DID_KEY_ENABLED=true`                                                                                             |
+| `did:web` (opt-in)          | Ed25519                           | OpenBao only with `OPENBAO_DID_WEB_ENABLED=true`                                                                                             |
+| OID4VC, status lists        | whatever the issuing DID uses     | Routed by the DID's existing key binding                                                                                                     |
+| Indy DIDs, DIDComm, routing | Ed25519 / X25519                  | Always Askar                                                                                                                                 |
+| secp256k1                   | secp256k1                         | Always Askar                                                                                                                                 |
+| ML-DSA (PQC preview)        | ML-DSA-44, ML-DSA-65, ML-DSA-87   | OpenBao 2.7+ only with `OPENBAO_MLDSA_ENABLED=true` and `PQC_PREVIEW_ENABLED=true`, otherwise Node KMS; see [pqc-preview.md](pqc-preview.md) |
 
 OpenBao key ids are namespaced with `ob_` so a key imported into both stores can never be resolved by Askar first. Use
 the `keyId` returned by agent-controller, never a JWK thumbprint you computed yourself.

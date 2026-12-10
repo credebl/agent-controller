@@ -63,10 +63,10 @@ cd agent-controller
 
 #### Prerequisites
 
-- Node.js version **20 (LTS)** (tested and recommended)
+- Node.js version **26.14.0 (LTS)** or later (tested and recommended)
 - [Bun](https://bun.sh) **1.4.5** as the package manager (`bun.lock` is the only lockfile). Bun is not the runtime: the app, jest and the Docker image still run on Node.js
 
-> **Note**: Node.js 20 (LTS) is used in CI and is the recommended version. The Docker image builds and runs on Node.js 22, so newer LTS versions should also work, but thorough testing is recommended before using them.
+> **Note**: CI and the Docker image use Node.js 26.14.0. The post-quantum (ML-DSA) signatures preview (`PQC_PREVIEW_ENABLED`, see [docs/pqc-preview.md](docs/pqc-preview.md)) relies on the ML-DSA support in Node's OpenSSL 3.5+ build.
 
 #### Steps
 

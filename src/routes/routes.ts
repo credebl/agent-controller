@@ -1538,6 +1538,11 @@ const models: TsoaRoute.Models = {
         "enums": ["a128gcm","a256gcm","a128cbchs256","a256cbchs512","a128kw","a256kw","bls12381g1","bls12381g2","c20p","xc20p","ed25519","x25519","k256","p256","p384"],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "MlDsaKeyType": {
+        "dataType": "refAlias",
+        "type": {"dataType":"enum","enums":["ml-dsa-44","ml-dsa-65","ml-dsa-87"],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Ed25519VerificationMethodType": {
         "dataType": "refAlias",
         "type": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["Ed25519VerificationKey2018"]},{"dataType":"enum","enums":["Ed25519VerificationKey2020"]}],"validators":{}},
@@ -1546,7 +1551,7 @@ const models: TsoaRoute.Models = {
     "DidCreate": {
         "dataType": "refObject",
         "properties": {
-            "keyType": {"ref":"KeyAlgorithm"},
+            "keyType": {"dataType":"union","subSchemas":[{"ref":"KeyAlgorithm"},{"ref":"MlDsaKeyType"}]},
             "seed": {"dataType":"string"},
             "domain": {"dataType":"string"},
             "method": {"dataType":"string","required":true},

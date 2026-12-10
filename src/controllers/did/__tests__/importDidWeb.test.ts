@@ -9,6 +9,9 @@ jest.mock('@credo-ts/askar', () => ({
 }))
 
 jest.mock('@sovio-id/credo-openbao-kms', () => ({
+  // The ML-DSA (PQC preview) OpenBao backend subclasses the adapter's service at import time.
+  OpenBaoKeyManagementService: class {},
+  OpenBaoNotFoundError: class extends Error {},
   OPENBAO_KEY_ID_PREFIX: 'ob_',
   openBaoKeyId: (keyId: string) => (keyId.startsWith('ob_') ? keyId : `ob_${keyId}`),
 }))

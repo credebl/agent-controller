@@ -1,6 +1,6 @@
 # Stage 1: Builder. Bun installs dependencies (bun.lock) and the build runs through bun scripts;
 # the runtime stays on Node.js.
-FROM node:26.13.1 AS builder
+FROM node:26.14.0 AS builder
 
 WORKDIR /app
 
@@ -26,7 +26,7 @@ RUN bun run build
 # Stage 2: Production dependencies. A separate stage (not a second install in the builder) so the
 # install starts from a clean Bun cache: patch-package edits files in place, and a cache shared
 # with the first install would hand the already-patched files back and make the patches fail.
-FROM node:26.13.1 AS prod-deps
+FROM node:26.14.0 AS prod-deps
 
 WORKDIR /app
 
@@ -41,7 +41,7 @@ RUN node node_modules/@openwallet-foundation/askar-nodejs/scripts/install.js \
  && node node_modules/@hyperledger/anoncreds-nodejs/scripts/install.js
 
 # Stage 3: Production stage
-FROM node:26.13.1-slim
+FROM node:26.14.0-slim
 
 # Update system packages and install security updates
 RUN apt-get update && apt-get upgrade -y && \
