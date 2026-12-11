@@ -38,6 +38,11 @@ For each DID-signed credential the agent sends `POST TRUST_SERVICE_DID_VERIFY_UR
 `{ "verified": true }`. A dedicated agent sends no `tenantId`; a tenant sends its id without Credo's `tenant-` prefix.
 This is the `trust-service` 0.2.0 contract; register issuer DIDs there with `POST /api/dids`.
 
+`TRUST_SERVICE_TOKEN_URL` is the platform token endpoint, not Keycloak directly: the agent posts
+`{ "clientId": "...", "clientSecret": "..." }` and reads `data.access_token` from the answer. With a dedicated agent the
+client id is the organisation's client; with a multi-tenant agent it is the shared trust-service client, whose tokens
+carry no organisation, so the service resolves the organisation from `tenantId`. A dedicated agent sends no `tenantId`.
+
 ## Behaviour
 
 | Situation (flag on)                                     | DID-signed credential                        |
@@ -85,3 +90,8 @@ It does not apply to:
   `TRUST_LIST_DIDS_ENABLED=true` and signs and verifies over HTTP while the trust list changes.
 
 Unit tests: `src/utils/__tests__/trustList.test.ts` and `src/utils/__tests__/trustServiceMatch.test.ts`.
+
+The branch was also run against a real `trust-service` 0.2.0 (Keycloak-backed): a dedicated agent using the
+organisation's client and a tenant of a multi-tenant agent using the shared trust-service client. Both accepted only
+DIDs registered as active for their organisation's ecosystem, and rejected unregistered DIDs, inactive DIDs, and a
+tenant whose id was not mapped to an organisation.
