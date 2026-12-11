@@ -70,12 +70,29 @@ function validTrustedDids(entries: unknown[]): string[] {
   return dids
 }
 
+const DEFAULT_TRUST_LIST_TIMEOUT_MS = 10_000
+
+function trustListTimeoutMs(): number {
+  const configured = Number(process.env.TRUST_LIST_TIMEOUT_MS ?? DEFAULT_TRUST_LIST_TIMEOUT_MS)
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_TRUST_LIST_TIMEOUT_MS
+}
+
 export async function fetchTrustList(): Promise<TrustList> {
   const trustListUrl = process.env.TRUST_LIST_URL
   if (!trustListUrl) throw new Error('[fetchTrustList] TRUST_LIST_URL is not configured')
 
   logger.info(`[fetchTrustList] fetching trust list from: ${trustListUrl}`)
-  const response = await fetch(trustListUrl)
+  const timeout = trustListTimeoutMs()
+  let response: Response
+  try {
+    // A trust list that accepts the connection but never responds must not hold verification forever.
+    response = await fetch(trustListUrl, { signal: AbortSignal.timeout(timeout) })
+  } catch (error) {
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      throw new Error(`[fetchTrustList] trust list request timed out after ${timeout}ms`)
+    }
+    throw error
+  }
   if (!response.ok) {
     throw new Error(`[fetchTrustList] failed to fetch trust list: HTTP ${response.status}`)
   }

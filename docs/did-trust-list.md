@@ -45,6 +45,8 @@ It does not apply to:
 | `TRUST_SERVICE_DID_VERIFY_URL` | ClientAuth only, required with the flag: the trust service's `POST /api/dids/verify`.                                  |
 | `ALLOW_TRUST_LIST_FALLBACK`    | `true` skips the DID check when the trust list can't be read, **outside production**.                                  |
 | `TRUST_LIST_HOLDER_POLICY`     | `prompt` (default): store an untrusted credential and let the holder accept/reject it. `reject`: refuse it at receipt. |
+| `TRUST_LIST_TIMEOUT_MS`        | Deadline for reading `TRUST_LIST_URL`; default `10000`. Also the fallback for `TRUST_SERVICE_TIMEOUT_MS`.              |
+| `TRUST_SERVICE_TIMEOUT_MS`     | Deadline shared by token acquisition and the trust-service match; defaults to `TRUST_LIST_TIMEOUT_MS`, then `10000`.   |
 
 The hook is registered on the agent and inherited by its tenants, so a multi-tenant agent enforces the same policy for
 every tenant. The list is read per credential check; there is no cache. Keep the endpoint fast and highly available.
@@ -103,7 +105,9 @@ carry no organisation, so the service resolves the organisation from `tenantId`.
 ## Verifier behaviour: always strict
 
 When the agent verifies a credential, as verifier or on `POST /agent/credential/verify`, the list is strict. A
-`trustedIssuers` list sent with the verify request still takes precedence for that request.
+`trustedIssuers` list sent with the verify request still takes precedence for that request on VCDM 1.1 JSON-LD and JWT
+credentials. For VCDM 2.0 JSON-LD credentials that are verified by the controller's own verifier (no `DataIntegrityProof`),
+the endpoint rejects `trustedIssuers` instead of applying it, so the list cannot be overridden on that path.
 
 | Situation (flag on)                                     | Verified DID-signed credential               |
 | ------------------------------------------------------- | -------------------------------------------- |

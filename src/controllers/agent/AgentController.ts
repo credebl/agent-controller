@@ -259,9 +259,14 @@ export class AgentController extends Controller {
     @Body() credentialToVerify: SafeW3cJsonLdVerifyCredentialOptions | any,
   ): Promise<VerifyCredentialResponse> {
     try {
-      const { credential, ...credentialOptions } = credentialToVerify ?? {}
+      const { credential, skipIssuerTrust, ...credentialOptions } = credentialToVerify ?? {}
       if (!credential) {
         throw new BadRequestError('Missing "credential" to verify.')
+      }
+      // `skipIssuerTrust` exists for internal verification of objects that are not issued to a holder (status-list
+      // credentials). Callers of this endpoint must not be able to bypass the DID issuer trust list with it.
+      if (skipIssuerTrust !== undefined) {
+        throw new BadRequestError('"skipIssuerTrust" is not supported on this endpoint.')
       }
 
       const isV2 = this.isVcdm2Credential(credential)

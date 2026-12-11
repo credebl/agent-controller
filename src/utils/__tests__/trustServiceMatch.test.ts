@@ -48,7 +48,10 @@ describe('trust-service match requests (ClientAuth)', () => {
     expect(post).toHaveBeenLastCalledWith(
       'https://trust.example.com/api/dids/verify',
       { did: DID, tenantId: TENANT_ID },
-      { headers: expect.objectContaining({ Authorization: `Bearer ${TOKEN}` }) },
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: `Bearer ${TOKEN}` }),
+        timeout: expect.any(Number),
+      }),
     )
   })
 

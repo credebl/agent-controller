@@ -107,17 +107,23 @@ async function startAgent(
   child.stdout?.on('data', (chunk) => (agent.output += chunk.toString()))
   child.stderr?.on('data', (chunk) => (agent.output += chunk.toString()))
 
-  const deadline = Date.now() + 90_000
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`${name} agent exited with ${child.exitCode}:\n${agent.output}`)
-    try {
-      if ((await call(agent.url, '/agent/token', { method: 'POST', token: apiKey })).status === 200) return agent
-    } catch {
-      // not listening yet
+  try {
+    const deadline = Date.now() + 90_000
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) throw new Error(`${name} agent exited with ${child.exitCode}:\n${agent.output}`)
+      try {
+        if ((await call(agent.url, '/agent/token', { method: 'POST', token: apiKey })).status === 200) return agent
+      } catch {
+        // not listening yet
+      }
+      await new Promise((resolveWait) => setTimeout(resolveWait, 500))
     }
-    await new Promise((resolveWait) => setTimeout(resolveWait, 500))
+    throw new Error(`${name} agent did not start within 90s:\n${agent.output}`)
+  } catch (error) {
+    // The caller never received the agent, so it cannot clean up. Stop the child and remove its temporary directory here.
+    await stopAgent(agent)
+    throw error
   }
-  throw new Error(`${name} agent did not start within 90s:\n${agent.output}`)
 }
 
 async function stopAgent(agent: LiveAgent | undefined) {

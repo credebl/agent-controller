@@ -8,7 +8,20 @@ import { randomBytes } from 'crypto'
 
 import { TRUST_SERVICE_ENV_KEYS, curveToKty, keyAlgorithmToCurve } from './constant'
 const TOKEN_EXPIRY_BUFFER_SECONDS = 60
+const DEFAULT_TRUST_SERVICE_TIMEOUT_MS = 10_000
 const tokenCache = new Map<string, { token: string; expiresAt: number }>()
+
+function trustServiceTimeoutMs(): number {
+  const configured = Number(process.env.TRUST_SERVICE_TIMEOUT_MS ?? process.env.TRUST_LIST_TIMEOUT_MS)
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_TRUST_SERVICE_TIMEOUT_MS
+}
+
+/** Milliseconds left before `deadline`; fails instead of starting a request that can no longer finish in time. */
+function remainingMs(deadline: number, label: string): number {
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) throw new Error(`[${label}] trust-service request timed out`)
+  return remaining
+}
 
 function getTokenExpiry(token: string): number {
   try {
@@ -223,6 +236,7 @@ async function fetchPlatformToken(
   clientId: string,
   clientSecret: string,
   label: string,
+  deadline: number,
 ): Promise<string> {
   if (!tokenUrl) throw new Error(`[${label}] tokenUrl is required`)
   if (!clientId) throw new Error(`[${label}] clientId is required`)
@@ -235,10 +249,15 @@ async function fetchPlatformToken(
 
   let tokenResponse
   try {
+    const timeout = remainingMs(deadline, label)
     tokenResponse = await axios.post<any>(
       tokenUrl,
       { clientId, clientSecret },
-      { headers: { 'Content-Type': 'application/json', accept: 'application/json' } },
+      {
+        headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+        timeout,
+        signal: AbortSignal.timeout(timeout),
+      },
     )
   } catch (error) {
     if (axios.isAxiosError(error)) {
@@ -269,16 +288,22 @@ async function checkTrustServiceMatch(
   entity: { x509: string[] } | { did: string },
   resultField: 'matched' | 'verified',
   label: string,
+  deadline: number,
   tenantId?: string,
   token?: string,
 ): Promise<boolean> {
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {}
 
   try {
+    const timeout = remainingMs(deadline, label)
     const matchResponse = await axios.post<Record<string, unknown>>(
       trustServiceUrl,
       { ...entity, ...(tenantId && { tenantId }) },
-      { headers: { 'Content-Type': 'application/json', accept: 'application/json', ...authHeaders } },
+      {
+        headers: { 'Content-Type': 'application/json', accept: 'application/json', ...authHeaders },
+        timeout,
+        signal: AbortSignal.timeout(timeout),
+      },
     )
 
     return matchResponse.data?.[resultField] === true
@@ -315,8 +340,10 @@ async function prepareTrustServiceMatch(
     if (!resolvedTenantId) throw new Error(`[${label}] tenantId is required for shared agent but was not provided`)
   }
 
-  const token = await fetchPlatformToken(tokenUrl, clientId, clientSecret, label)
-  return { matchUrl, tenantId: resolvedTenantId, token }
+  // One deadline for token acquisition and the trust lookup, so neither can extend the other indefinitely.
+  const deadline = Date.now() + trustServiceTimeoutMs()
+  const token = await fetchPlatformToken(tokenUrl, clientId, clientSecret, label, deadline)
+  return { matchUrl, tenantId: resolvedTenantId, token, deadline }
 }
 
 export async function checkX509Certificates(
@@ -336,6 +363,7 @@ export async function checkX509Certificates(
     { x509: x509Certificates },
     'matched',
     label,
+    match.deadline,
     match.tenantId,
     match.token,
   )
@@ -350,5 +378,5 @@ export async function checkDidTrust(did: string, isDedicated: boolean, tenantId?
   if (!did) throw new Error(`[${label}] did is required but was not provided`)
 
   const match = await prepareTrustServiceMatch(label, 'DID_VERIFY_URL', isDedicated, tenantId)
-  return checkTrustServiceMatch(match.matchUrl, { did }, 'verified', label, match.tenantId, match.token)
+  return checkTrustServiceMatch(match.matchUrl, { did }, 'verified', label, match.deadline, match.tenantId, match.token)
 }

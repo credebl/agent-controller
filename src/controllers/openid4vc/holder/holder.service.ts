@@ -47,9 +47,11 @@ import { runInHolderReceiptContext } from '../../../utils/holderReceiptContext'
 import {
   annotateRecordsFromReceipt,
   getIssuerTrust,
+  isIssuerTrustAccepted,
   isIssuerTrustPending,
   markIssuerTrustAccepted,
 } from '../../../utils/issuerTrust'
+import { ISSUER_TRUST_ACCEPTED_TAG, ISSUER_TRUST_TAG } from '../../../utils/issuerTrustTypes'
 import { LDP_VC_V2_RECORD_TAG } from '../../../vc-jsonld/ldpV2Record'
 import { installOpenId4VciV2LdpHolder } from '../../../vc-jsonld/oid4vciV2Holder'
 import { CredentialType } from '../types/holder.types'
@@ -300,7 +302,13 @@ export class HolderService {
         ...recordJson,
         tags: recordTags,
         // `issuerTrust` is `untrusted`/`unknown` until the holder accepts the credential, see acceptCredentialIssuerTrust.
-        ...(issuerTrust ? { issuerTrust, issuerTrustPending: isIssuerTrustPending(record) } : {}),
+        ...(issuerTrust
+          ? {
+              issuerTrust,
+              issuerTrustAccepted: isIssuerTrustAccepted(record),
+              issuerTrustPending: isIssuerTrustPending(record),
+            }
+          : {}),
       }
     })
 
@@ -332,6 +340,9 @@ export class HolderService {
     if (!tags || typeof tags !== 'object') return undefined
     const sanitized: CredentialTags = {}
     for (const key of Object.keys(tags)) {
+      // The trust result is computed by the agent. Caller metadata must not be able to turn an untrusted issuer into a
+      // trusted one before the credential is stored.
+      if (key === ISSUER_TRUST_TAG || key === ISSUER_TRUST_ACCEPTED_TAG) continue
       const value = (tags as any)[key]
       if (Array.isArray(value)) {
         const cleaned = value.filter((v) => typeof v === 'string' && v.trim() !== '').map((v) => v.trim())

@@ -195,6 +195,28 @@ export async function annotateDidCommCredentialExchange(
   }
 }
 
+/**
+ * Removes the credential records a DIDComm exchange stored, when they could not be annotated. A record without trust
+ * tags would look like a legacy credential to the presentation filters and could be presented without acceptance.
+ */
+export async function deleteCredentialExchangeRecords(
+  agentContext: AgentContext,
+  credentialExchangeRecord: { credentials?: Array<{ credentialRecordId?: string }> },
+): Promise<void> {
+  for (const { credentialRecordId } of credentialExchangeRecord.credentials ?? []) {
+    if (!credentialRecordId) continue
+    const record = await findStoredCredentialRecord(agentContext, credentialRecordId)
+    if (!record) continue
+    const repository = repositoryFor(agentContext, record)
+    if (!repository) continue
+    try {
+      await repository.deleteById(agentContext, record.id)
+    } catch {
+      // Keep the original annotation error; a failed delete must not hide it.
+    }
+  }
+}
+
 /** Finds a stored DID credential record by id across the record types the holder receives. */
 export async function findStoredCredentialRecord(
   agentContext: AgentContext,

@@ -651,12 +651,35 @@ describe('pending issuer trust filtering', () => {
   it('marks a DCQL match unsatisfiable when every credential is pending', () => {
     const queryResult = {
       credential_matches: { pid: { success: true, valid_credentials: [{ record: record('pending', pending) }] } },
+      can_be_satisfied: true,
     } as never
 
     const result = filterPendingIssuerCredentialsFromDcql(queryResult) as unknown as {
       credential_matches: { pid: { success: boolean } }
+      can_be_satisfied: boolean
     }
     expect(result.credential_matches.pid.success).toBe(false)
+    expect(result.can_be_satisfied).toBe(false)
+  })
+
+  it('recomputes credential-set alternatives after removing pending credentials', () => {
+    const queryResult = {
+      credential_matches: {
+        pid: { success: true, valid_credentials: [{ record: record('pending', pending) }] },
+        passport: { success: true, valid_credentials: [{ record: record('accepted', accepted) }] },
+      },
+      credential_sets: [
+        { options: [['pid'], ['passport']], required: true, matching_options: [['pid'], ['passport']] },
+      ],
+      can_be_satisfied: true,
+    } as never
+
+    const result = filterPendingIssuerCredentialsFromDcql(queryResult) as unknown as {
+      credential_sets: Array<{ matching_options?: string[][] }>
+      can_be_satisfied: boolean
+    }
+    expect(result.credential_sets[0].matching_options).toEqual([['passport']])
+    expect(result.can_be_satisfied).toBe(true)
   })
 
   it('leaves a DCQL result without pending credentials unchanged', () => {
@@ -691,6 +714,62 @@ describe('pending issuer trust filtering', () => {
     expect(result.requirements[0].submissionEntry[0].verifiableCredentials.map((c) => c.credentialRecord.id)).toEqual([
       'trusted',
     ])
+  })
+
+  it('drops an empty presentation-exchange entry so a later trusted entry is selected', () => {
+    const credentialsForRequest = {
+      areRequirementsSatisfied: true,
+      requirements: [
+        {
+          isRequirementSatisfied: true,
+          needsCount: 1,
+          submissionEntry: [
+            { inputDescriptorId: 'first', verifiableCredentials: [{ credentialRecord: record('pending', pending) }] },
+            {
+              inputDescriptorId: 'second',
+              verifiableCredentials: [{ credentialRecord: record('trusted', { issuerTrust: 'trusted' }) }],
+            },
+          ],
+        },
+      ],
+    } as never
+
+    const result = filterPendingIssuerCredentialsFromPex(credentialsForRequest) as unknown as {
+      areRequirementsSatisfied: boolean
+      requirements: Array<{
+        isRequirementSatisfied: boolean
+        submissionEntry: Array<{
+          inputDescriptorId: string
+          verifiableCredentials: Array<{ credentialRecord: { id: string } }>
+        }>
+      }>
+    }
+    expect(result.requirements[0].submissionEntry.map((entry) => entry.inputDescriptorId)).toEqual(['second'])
+    expect(result.requirements[0].isRequirementSatisfied).toBe(true)
+    expect(result.areRequirementsSatisfied).toBe(true)
+  })
+
+  it('marks the presentation exchange unsatisfiable when only pending credentials remain', () => {
+    const credentialsForRequest = {
+      areRequirementsSatisfied: true,
+      requirements: [
+        {
+          isRequirementSatisfied: true,
+          needsCount: 1,
+          submissionEntry: [
+            { inputDescriptorId: 'only', verifiableCredentials: [{ credentialRecord: record('pending', pending) }] },
+          ],
+        },
+      ],
+    } as never
+
+    const result = filterPendingIssuerCredentialsFromPex(credentialsForRequest) as unknown as {
+      areRequirementsSatisfied: boolean
+      requirements: Array<{ isRequirementSatisfied: boolean; submissionEntry: unknown[] }>
+    }
+    expect(result.requirements[0].submissionEntry).toHaveLength(0)
+    expect(result.requirements[0].isRequirementSatisfied).toBe(false)
+    expect(result.areRequirementsSatisfied).toBe(false)
   })
 
   it('throws before presenting an unaccepted untrusted credential', () => {
