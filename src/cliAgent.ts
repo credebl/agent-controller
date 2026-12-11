@@ -29,7 +29,6 @@ import {
   LogLevel,
   Agent,
   X509Module,
-  X509ModuleConfig,
   JwkDidRegistrar,
   JwkDidResolver,
   SdJwtVcModule,
@@ -68,7 +67,6 @@ import {
 } from './purge/PurgeSchedulerFactory'
 import { buildPurgeConfig } from './purge/PurgeTypes'
 import { setupServer } from './server'
-import { AuthTypes, getAuthType } from './utils/auth'
 import { isCustomDocumentLoaderEnabled } from './utils/config'
 import { CustomDocumentLoader } from './utils/customDocumentLoader'
 import { generateSecretKey } from './utils/helpers'
@@ -76,13 +74,10 @@ import { getIndyModules, resolveIndyNetworks, type IndyLedgerConfig, type IndyNe
 import { NodeKmsModule } from './utils/kms/nodeKms'
 import { OpenBaoKmsModule, getOpenBaoConfigFromEnv, type OpenBaoKmsConfig } from './utils/kms/openBao'
 import { TsLogger } from './utils/logger'
-import {
-  getMixedCredentialRequestToCredentialMapper,
-  getX509CertsByClientToken,
-  getX509CertsByUrl,
-} from './utils/oid4vc-agent'
+import { getMixedCredentialRequestToCredentialMapper } from './utils/oid4vc-agent'
 import { createDidTrustListHook } from './utils/trustList'
 import { verifyW3cPresentationStatus } from './utils/w3cPresentationStatus'
+import { getTrustedCertificatesForVerification } from './utils/x509TrustedCertificates'
 
 export type Transports = 'ws' | 'http'
 export type InboundTransport = {
@@ -311,49 +306,7 @@ const getModules = (
       },
     }),
     openId4VcHolderModule: new OpenId4VcHolderModule(),
-    x509: new X509Module({
-      getTrustedCertificatesForVerification: async (
-        agentContext,
-        { certificateChain, verification: _verification },
-      ) => {
-        //TODO: We need to trust the certificate tenant wise, for that we need to fetch those details from platform
-        const tenantId = agentContext.contextCorrelationId
-
-        const authType = getAuthType()
-
-        if (authType === AuthTypes.ClientAuth) {
-          return await getX509CertsByClientToken(tenantId, certificateChain)
-        }
-
-        // NoAuth: return all certs from the static trust list URL.
-        // Locally the trust list service is often unreachable (placeholder URL),
-        // so fall back to the certificates explicitly marked as trusted on this
-        // agent (e.g. added through POST /x509/trusted).
-        try {
-          return await getX509CertsByUrl()
-        } catch (error) {
-          const nodeEnv = process.env.NODE_ENV?.toUpperCase()
-          const isProd = nodeEnv === 'PROD' || nodeEnv === 'PRODUCTION'
-          const allowFallback = process.env.ALLOW_TRUST_LIST_FALLBACK === 'true'
-
-          if (isProd && !allowFallback) {
-            agentContext.config.logger?.warn(
-              '[getTrustedCertificatesForVerification] Trust list lookup failed in production environment. Falling back to agent trusted certificates is disabled. Set ALLOW_TRUST_LIST_FALLBACK=true to override.',
-            )
-            throw error
-          }
-
-          const agentTrustedCertificates = agentContext.dependencyManager.resolve(X509ModuleConfig).trustedCertificates
-          if (agentTrustedCertificates && agentTrustedCertificates.length > 0) {
-            agentContext.config.logger?.warn(
-              `[getTrustedCertificatesForVerification] Trust list lookup failed, falling back to agent trusted certificates${isProd ? ' (explicitly allowed via ALLOW_TRUST_LIST_FALLBACK)' : ' (non-production environment)'}`,
-            )
-            return agentTrustedCertificates
-          }
-          throw error
-        }
-      },
-    }),
+    x509: new X509Module({ getTrustedCertificatesForVerification }),
   }
 }
 

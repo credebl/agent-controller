@@ -11,6 +11,7 @@ import { LogLevel, parseDid } from '@credo-ts/core'
 import { AuthTypes, getAuthType } from './auth'
 import { checkDidTrust } from './helpers'
 import { TsLogger } from './logger'
+import { tenantIdFromContextCorrelationId } from './tenantContext'
 
 const logger = new TsLogger(LogLevel.Info)
 
@@ -112,9 +113,8 @@ async function resolveTrustedDidIssuers(
 ): Promise<TrustedIssuersForVerificationResult> {
   if (getAuthType() === AuthTypes.ClientAuth) {
     const did = parseDid(didUrl).did
-    // The trust service matches one DID at a time, scoped to the tenant. It expects the tenant id itself, while
-    // Credo's context correlation id for a tenant is `tenant-<id>`.
-    const tenantId = agentContext.contextCorrelationId.replace(/^tenant-/, '')
+    // The trust service matches one DID at a time, scoped to the tenant.
+    const tenantId = tenantIdFromContextCorrelationId(agentContext.contextCorrelationId)
     const trusted = await checkDidTrust(did, isDedicated, tenantId)
     return trusted ? trustDids([did]) : trustNothing
   }

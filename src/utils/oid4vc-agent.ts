@@ -266,7 +266,7 @@ export async function getTrustedCerts(params: {
  * Returns the PEM certs if trusted, empty array if not.
  */
 export async function getX509CertsByClientToken(
-  tenantId: string,
+  tenantId: string | undefined,
   certificateChain: X509Certificate[],
 ): Promise<string[]> {
   const isTrusted = await getTrustedCerts({ certificateChain, tenantId })

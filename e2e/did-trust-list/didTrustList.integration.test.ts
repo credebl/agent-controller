@@ -6,9 +6,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 /**
- * Starts the built agent-controller twice (dedicated and multi-tenant) with `TRUST_LIST_DIDS_ENABLED=true`, a
- * throw-away SQLite wallet and a local trust list, then signs and verifies a W3C JSON-LD credential over HTTP while the
- * trust list changes. Nothing is mocked. Opt-in: `bun run test:did-trust-list`, which builds first.
+ * Starts the built agent-controller three times with `TRUST_LIST_DIDS_ENABLED=true` and throw-away SQLite wallets: a
+ * dedicated and a multi-tenant agent reading a local trust list (NoAuth), and a multi-tenant agent asking a stand-in for
+ * the trust service (ClientAuth, trust-service 0.2.0 request/response). It then signs and verifies a W3C JSON-LD
+ * credential over HTTP while the trust changes. Only the trust service is stood in for. Opt-in:
+ * `bun run test:did-trust-list`, which builds first.
  */
 const enabled = process.env.DID_TRUST_LIST_INTEGRATION === '1'
 const describeLive = enabled ? describe : describe.skip
@@ -19,6 +21,10 @@ const apiKey = `did-trust-list-${randomBytes(16).toString('hex')}`
 
 // The trust list the agents fetch from TRUST_LIST_URL; `null` answers 503.
 let trustListBody: unknown = null
+// ClientAuth stand-in: the DIDs `POST /api/dids/verify` reports as verified, and the requests it received.
+let trustServiceDids: string[] = []
+const didVerifyRequests: Array<Record<string, unknown>> = []
+const platformToken = `x.${Buffer.from(JSON.stringify({ exp: 4102444800 })).toString('base64url')}.y`
 
 interface LiveAgent {
   url: string
@@ -47,7 +53,12 @@ async function call(baseUrl: string, path: string, init: { method?: string; toke
   return { status: response.status, body }
 }
 
-async function startAgent(name: string, adminPort: number, tenancy: boolean, trustListUrl: string): Promise<LiveAgent> {
+async function startAgent(
+  name: string,
+  adminPort: number,
+  tenancy: boolean,
+  trustEnv: Record<string, string>,
+): Promise<LiveAgent> {
   const workDir = mkdtempSync(join(tmpdir(), `did-trust-list-${name}-`))
   const configPath = join(workDir, 'cliConfig.json')
   const didcommPort = adminPort + 1
@@ -87,9 +98,8 @@ async function startAgent(name: string, adminPort: number, tenancy: boolean, tru
       AGENT_HTTP_URL: `http://127.0.0.1:${didcommPort}`,
       API_KEY: apiKey,
       PURGE_ENABLED: 'false',
-      TRUST_SERVICE_AUTH_TYPE: 'NoAuth',
-      TRUST_LIST_URL: trustListUrl,
       TRUST_LIST_DIDS_ENABLED: 'true',
+      ...trustEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -156,25 +166,48 @@ describeLive('DID issuer trust list over HTTP', () => {
   let trustList: Server
   let dedicated: LiveAgent | undefined
   let multiTenant: LiveAgent | undefined
+  let clientAuth: LiveAgent | undefined
 
   beforeAll(async () => {
     if (!existsSync(join(repoRoot, 'build', 'cli.js'))) {
       throw new Error('build/ is missing: run `bun run build` (or `bun run test:did-trust-list`) first')
     }
-    trustList = createServer((_req, res) => {
+    trustList = createServer((req, res) => {
+      const json = (status: number, body: unknown) =>
+        res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
+      if (req.url === '/token') return json(200, { data: { access_token: platformToken } })
+      if (req.url === '/api/dids/verify') {
+        let raw = ''
+        req.on('data', (chunk) => (raw += chunk))
+        req.on('end', () => {
+          const body = JSON.parse(raw) as Record<string, unknown>
+          didVerifyRequests.push(body)
+          json(200, { verified: trustServiceDids.includes(body.did as string) })
+        })
+        return
+      }
       if (trustListBody === null) return res.writeHead(503).end()
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(trustListBody))
+      json(200, trustListBody)
     })
     await new Promise<void>((resolveListen) => trustList.listen(0, '127.0.0.1', resolveListen))
     const address = trustList.address() as { port: number }
-    const trustListUrl = `http://127.0.0.1:${address.port}/trust-list.json`
+    const trustBase = `http://127.0.0.1:${address.port}`
+    const noAuth = { TRUST_SERVICE_AUTH_TYPE: 'NoAuth', TRUST_LIST_URL: `${trustBase}/trust-list.json` }
 
-    dedicated = await startAgent('dedicated', basePort, false, trustListUrl)
-    multiTenant = await startAgent('multi-tenant', basePort + 10, true, trustListUrl)
+    dedicated = await startAgent('dedicated', basePort, false, noAuth)
+    multiTenant = await startAgent('multi-tenant', basePort + 10, true, noAuth)
+    clientAuth = await startAgent('client-auth', basePort + 20, true, {
+      TRUST_SERVICE_AUTH_TYPE: 'ClientAuth',
+      TRUST_SERVICE_TOKEN_URL: `${trustBase}/token`,
+      TRUST_SERVICE_CLIENT_ID: 'did-trust-list-test',
+      TRUST_SERVICE_CLIENT_SECRET: 'did-trust-list-test',
+      TRUST_LIST_URL: `${trustBase}/api/x509-certificates/validate`,
+      TRUST_SERVICE_DID_VERIFY_URL: `${trustBase}/api/dids/verify`,
+    })
   }, 240_000)
 
   afterAll(async () => {
-    await Promise.all([stopAgent(dedicated), stopAgent(multiTenant)])
+    await Promise.all([stopAgent(dedicated), stopAgent(multiTenant), stopAgent(clientAuth)])
     trustList?.close()
   })
 
@@ -225,5 +258,29 @@ describeLive('DID issuer trust list over HTTP', () => {
       trustListBody = null
       expect((await verify()).isValid).toBe(false)
     }
+  }, 120_000)
+
+  it('asks the trust service (ClientAuth) with the tenant id, not the tenant- context id', async () => {
+    const rootToken = (await call(clientAuth!.url, '/agent/token', { method: 'POST', token: apiKey })).body
+      .token as string
+    const tenant = await call(clientAuth!.url, '/multi-tenancy/create-tenant', {
+      method: 'POST',
+      token: rootToken,
+      body: { config: { label: `did-trust-list-client-auth-${Date.now()}` } },
+    })
+    expect(tenant.status).toBe(200)
+    const tenantId = tenant.body.id as string
+    const token = tenant.body.token as string
+
+    const { did, credential } = await issueCredential(clientAuth!.url, token)
+    const verify = async () =>
+      (await call(clientAuth!.url, '/agent/credential/verify', { method: 'POST', token, body: { credential } })).body
+
+    trustServiceDids = [did]
+    expect((await verify()).isValid).toBe(true)
+    expect(didVerifyRequests.at(-1)).toEqual({ did, tenantId })
+
+    trustServiceDids = []
+    expect((await verify()).isValid).toBe(false)
   }, 120_000)
 })
