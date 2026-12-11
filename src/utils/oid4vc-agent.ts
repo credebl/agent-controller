@@ -35,6 +35,7 @@ import { validateAuthConfig } from './auth'
 import { checkX509Certificates, processIsoImages } from './helpers'
 import { TsLogger } from './logger'
 import { buildMdocValidityInfo } from './mdocValidity'
+import { fetchTrustList } from './trustList'
 import { bindW3cCredentialSubject } from './w3cCredentialSubject'
 
 const logger = new TsLogger(LogLevel.Info)
@@ -265,7 +266,7 @@ export async function getTrustedCerts(params: {
  * Returns the PEM certs if trusted, empty array if not.
  */
 export async function getX509CertsByClientToken(
-  tenantId: string,
+  tenantId: string | undefined,
   certificateChain: X509Certificate[],
 ): Promise<string[]> {
   const isTrusted = await getTrustedCerts({ certificateChain, tenantId })
@@ -279,26 +280,15 @@ export async function getX509CertsByClientToken(
 }
 
 export async function getX509CertsByUrl(): Promise<string[]> {
-  const trustListUrl = process.env.TRUST_LIST_URL
-  if (!trustListUrl) throw new Error('[getX509CertsByUrl] TRUST_LIST_URL is not configured')
+  const { certificates } = await fetchTrustList()
 
-  logger.info(`[getX509CertsByUrl] fetching trust list from: ${trustListUrl}`)
-
-  const response = await fetch(trustListUrl)
-
-  if (!response.ok) {
-    throw new Error(`[getX509CertsByUrl] failed to fetch trust list: HTTP ${response.status}`)
-  }
-
-  const data = await response.json()
-
-  if (!Array.isArray(data) || data.length === 0) {
+  if (certificates.length === 0) {
     throw new Error('[getX509CertsByUrl] trust list is empty or invalid')
   }
 
-  logger.info(`[getX509CertsByUrl] fetched certificates count: ${data.length}`)
+  logger.info(`[getX509CertsByUrl] fetched certificates count: ${certificates.length}`)
 
-  return data as string[]
+  return certificates
 }
 
 function handlePresentationAuthorization(

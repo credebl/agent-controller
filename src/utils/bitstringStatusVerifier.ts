@@ -154,7 +154,7 @@ async function verifyListProof(
   }
 
   const { verifyV2Credential } = await import('../vc-jsonld/verifyV2Credential')
-  return verifyV2Credential(agentContext, { credential: listCredential })
+  return verifyV2Credential(agentContext, { credential: listCredential, skipIssuerTrust: true })
 }
 
 function validateEntry(

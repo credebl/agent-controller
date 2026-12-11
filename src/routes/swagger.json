@@ -2775,6 +2775,15 @@
 				"type": "object",
 				"additionalProperties": false
 			},
+			"IssuerTrustState": {
+				"type": "string",
+				"enum": [
+					"trusted",
+					"untrusted",
+					"unknown"
+				],
+				"description": "The issuer trust state recorded on a received credential.\n\n- `trusted`: the issuer DID is in the trust list / the trust service verified it, or the DID trust list is off.\n- `untrusted`: the lookup succeeded and the issuer DID is not trusted.\n- `unknown`: the lookup could not be made (trust service unreachable, trust list malformed, no tenant, ...)."
+			},
 			"CredentialType": {
 				"enum": [
 					"sd-jwt-vc",
@@ -8521,6 +8530,60 @@
 				}
 			}
 		},
+		"/openid4vc/holder/credential/accept-trust": {
+			"post": {
+				"operationId": "AcceptCredentialIssuerTrust",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"issuerTrustAccepted": {
+											"type": "boolean"
+										},
+										"issuerTrust": {
+											"$ref": "#/components/schemas/IssuerTrustState"
+										},
+										"tags": {}
+									},
+									"required": [
+										"issuerTrustAccepted",
+										"issuerTrust",
+										"tags"
+									],
+									"type": "object"
+								}
+							}
+						}
+					}
+				},
+				"description": "Accept a received credential whose issuer is not trusted (or could not be checked). Until it is accepted, the\ncredential is kept out of automatic presentation selection. Reject it with `DELETE /credential`.",
+				"tags": [
+					"oid4vc holders"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant",
+							"dedicated"
+						]
+					}
+				],
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/DeleteCredentialBody"
+							}
+						}
+					}
+				}
+			}
+		},
 		"/openid4vc/holder/credential": {
 			"delete": {
 				"operationId": "Delete",
@@ -11530,6 +11593,90 @@
 					}
 				},
 				"description": "Retrieve credential exchange record by credential record id",
+				"tags": [
+					"DIDComm - Credentials"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant",
+							"dedicated"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "credentialRecordId",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/RecordId"
+						}
+					}
+				]
+			},
+			"delete": {
+				"operationId": "DeleteCredential",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"properties": {
+										"deleted": {
+											"type": "boolean"
+										}
+									},
+									"required": [
+										"deleted"
+									],
+									"type": "object"
+								}
+							}
+						}
+					}
+				},
+				"description": "Reject a received credential: delete the credential exchange record and the credentials it stored.",
+				"tags": [
+					"DIDComm - Credentials"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant",
+							"dedicated"
+						]
+					}
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "credentialRecordId",
+						"required": true,
+						"schema": {
+							"$ref": "#/components/schemas/RecordId"
+						}
+					}
+				]
+			}
+		},
+		"/didcomm/credentials/{credentialRecordId}/accept-trust": {
+			"post": {
+				"operationId": "AcceptIssuerTrust",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Record_string.unknown_"
+								}
+							}
+						}
+					}
+				},
+				"description": "Accept a received credential whose issuer is not trusted (or could not be checked). Until it is accepted, the\ncredential is kept out of automatic presentation selection. Reject it with `DELETE /:credentialRecordId`.",
 				"tags": [
 					"DIDComm - Credentials"
 				],

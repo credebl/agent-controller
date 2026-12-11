@@ -6,6 +6,7 @@ import { CREDENTIALS_V2_CONTEXT_URL, DEFAULT_V2_PROOF_TYPE } from './constants'
 import { resolveDocumentLoader, withInlineContexts } from './documentLoader'
 import { createKmsKeyPairClass } from './kmsKeyPair'
 import { resolveSigningKey } from './signV2Credential'
+import { checkV2CredentialIssuerTrust } from './trustedIssuer'
 
 const SUITE_CLASSES: Record<string, any> = { Ed25519Signature2018, Ed25519Signature2020 }
 
@@ -113,6 +114,11 @@ export async function verifyV2Presentation(
       checkStatus: () => ({ verified: true }),
     })
     if (!result.verified) return { isValid: false, error: result.error ?? new Error('Presentation proof is invalid') }
+
+    for (const credential of credentials) {
+      const trustError = await checkV2CredentialIssuerTrust(agentContext, credential)
+      if (trustError) return { isValid: false, error: trustError }
+    }
 
     const holders = new Set(
       asArray(presentation.proof).map((proof) => parseDid((proof as Record<string, string>).verificationMethod).did),

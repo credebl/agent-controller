@@ -13,6 +13,7 @@ import type {
 import { ClaimFormat } from '@credo-ts/core'
 
 import { BadRequestError } from '../../../errors/errors'
+import { isIssuerTrustPending } from '../../../utils/issuerTrust'
 
 /**
  * The caller chooses credentials by record id. Credo's accept API needs the full credential entries, so we start from
@@ -252,6 +253,141 @@ export function applyPresentationExchangeSelection(
   }
 
   return result
+}
+
+/**
+ * Removes credentials whose issuer is untrusted (or could not be checked) and that the holder has not accepted yet, so
+ * they are not offered or selected automatically. Once accepted, the credential is offered like any other.
+ */
+export function filterPendingIssuerCredentialsFromDcql(queryResult: DcqlQueryResult): DcqlQueryResult {
+  const credentialMatches = { ...queryResult.credential_matches }
+  let changed = false
+
+  for (const [queryId, match] of Object.entries(credentialMatches)) {
+    const validCredentials = (match as { valid_credentials?: DcqlValidCredential[] }).valid_credentials
+    if (!Array.isArray(validCredentials)) continue
+
+    const remaining = validCredentials.filter((credential) => !isIssuerTrustPending(credential.record))
+    if (remaining.length === validCredentials.length) continue
+
+    changed = true
+    credentialMatches[queryId] =
+      remaining.length === 0
+        ? ({ ...match, success: false, valid_credentials: undefined } as DcqlQueryResult['credential_matches'][string])
+        : ({ ...match, success: true, valid_credentials: remaining } as DcqlQueryResult['credential_matches'][string])
+  }
+
+  if (!changed) return queryResult
+
+  // Recompute the aggregate result from the remaining matches. Leaving `can_be_satisfied` and the credential-set
+  // `matching_options` untouched would tell the client that a request is satisfiable when every credential that
+  // satisfies one of its required queries is still pending.
+  const isMatchSatisfied = (queryId: string): boolean => {
+    const match = credentialMatches[queryId] as { success?: boolean; failed_credentials?: unknown[] } | undefined
+    return Boolean(match?.success && !match.failed_credentials)
+  }
+  const credentialSets = queryResult.credential_sets?.map((set) => {
+    const matchingOptions = set.options.filter((option) => option.every(isMatchSatisfied))
+    return {
+      ...set,
+      matching_options: matchingOptions.length > 0 ? matchingOptions : undefined,
+    } as typeof set
+  })
+  const allMatchesSatisfied = Object.keys(credentialMatches).every(isMatchSatisfied)
+
+  if (!credentialSets) {
+    return {
+      ...queryResult,
+      credential_matches: credentialMatches,
+      can_be_satisfied: allMatchesSatisfied,
+    } as DcqlQueryResult
+  }
+
+  // A query that appears in a credential set may be satisfied by another option, so only queries outside every set are
+  // required on their own.
+  const queriesInSets = new Set(credentialSets.flatMap((set) => set.options.flat()))
+  const unreferencedQueriesSatisfied = Object.keys(credentialMatches)
+    .filter((queryId) => !queriesInSets.has(queryId))
+    .every(isMatchSatisfied)
+  const requiredSetsSatisfied = credentialSets.every((set) => !set.required || Boolean(set.matching_options))
+
+  return {
+    ...queryResult,
+    credential_matches: credentialMatches,
+    credential_sets: credentialSets,
+    can_be_satisfied: unreferencedQueriesSatisfied && requiredSetsSatisfied,
+  } as DcqlQueryResult
+}
+
+/** Presentation-exchange equivalent of {@link filterPendingIssuerCredentialsFromDcql}. */
+export function filterPendingIssuerCredentialsFromPex(
+  credentialsForRequest: DifPexCredentialsForRequest,
+): DifPexCredentialsForRequest {
+  let changed = false
+  const requirements = credentialsForRequest.requirements.map((requirement) => {
+    const submissionEntry = requirement.submissionEntry
+      .map((entry) => {
+        const remaining = entry.verifiableCredentials.filter(
+          (credential) => !isIssuerTrustPending(credential.credentialRecord),
+        )
+        if (remaining.length === entry.verifiableCredentials.length) return entry
+        changed = true
+        return { ...entry, verifiableCredentials: remaining }
+      })
+      // Credo selects the first `needsCount` entries and reads the first credential of each. An emptied entry must
+      // not stay in the list, or a later entry with a trusted credential is never selected.
+      .filter((entry) => entry.verifiableCredentials.length > 0)
+
+    if (
+      submissionEntry.length === requirement.submissionEntry.length &&
+      submissionEntry.every((entry, index) => entry === requirement.submissionEntry[index])
+    ) {
+      return requirement
+    }
+
+    // A requirement is satisfied when enough non-pending submissions remain for it.
+    const needsCount = requirement.needsCount ?? 1
+    return {
+      ...requirement,
+      submissionEntry,
+      isRequirementSatisfied: submissionEntry.length >= needsCount,
+    }
+  })
+
+  if (!changed) return credentialsForRequest
+
+  return {
+    ...credentialsForRequest,
+    requirements,
+    areRequirementsSatisfied:
+      credentialsForRequest.areRequirementsSatisfied !== false &&
+      requirements.every((requirement) => requirement.isRequirementSatisfied !== false),
+  }
+}
+
+/** Throws when a selection includes a credential the holder has not accepted the untrusted issuer of. */
+export function assertNoPendingIssuerCredentials(value: unknown): void {
+  const seen = new WeakSet<object>()
+  const visit = (candidate: unknown): void => {
+    if (!candidate || typeof candidate !== 'object' || seen.has(candidate)) return
+    seen.add(candidate)
+
+    const nested = candidate as { credentialRecord?: unknown; record?: unknown }
+    for (const possible of [nested.credentialRecord, nested.record]) {
+      if (possible && typeof possible === 'object' && isIssuerTrustPending(possible)) {
+        const id = (possible as { id?: unknown }).id
+        throw new BadRequestError(
+          `Credential "${typeof id === 'string' ? id : 'unknown'}" has an untrusted issuer. Accept it in the wallet before presenting it.`,
+        )
+      }
+    }
+
+    for (const child of Object.values(candidate as Record<string, unknown>)) {
+      visit(child)
+    }
+  }
+
+  visit(value)
 }
 
 function firstClaimSet(credential: DcqlValidCredential) {

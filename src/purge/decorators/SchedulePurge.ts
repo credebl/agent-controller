@@ -1,5 +1,6 @@
 import type { AgentMode, PurgeRecordType } from '../PurgeTypes'
 
+import { tenantIdFromContextCorrelationId } from '../../utils/tenantContext'
 import { getNatsPurgeScheduler } from '../PurgeSchedulerFactory'
 
 export function SchedulePurge(recordType: PurgeRecordType, idExtractor: (result: unknown) => string | undefined) {
@@ -22,11 +23,7 @@ export function SchedulePurge(recordType: PurgeRecordType, idExtractor: (result:
       }
 
       const request = args[0] as any
-      // TenantAgent.context.contextCorrelationId = `tenant-${tenantId}` (Credo internals)
-      const contextCorrelationId: string = (request?.agent as any)?.context?.contextCorrelationId ?? ''
-      const tenantId: string = contextCorrelationId.startsWith('tenant-')
-        ? contextCorrelationId.slice('tenant-'.length)
-        : ''
+      const tenantId = tenantIdFromContextCorrelationId((request?.agent as any)?.context?.contextCorrelationId) ?? ''
       const agentMode: AgentMode = tenantId ? 'shared' : 'dedicated'
 
       // Fire-and-forget: purge scheduling must not block record creation.
