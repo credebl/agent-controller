@@ -1,3 +1,4 @@
+import type { IssuerTrustState } from './issuerTrustTypes'
 import type {
   AgentContext,
   GetTrustedIssuersForVerification,
@@ -10,6 +11,7 @@ import { LogLevel, parseDid } from '@credo-ts/core'
 
 import { AuthTypes, getAuthType } from './auth'
 import { checkDidTrust } from './helpers'
+import { isHolderReceiptLenient, recordIssuerTrustDecision } from './holderReceiptContext'
 import { TsLogger } from './logger'
 import { tenantIdFromContextCorrelationId } from './tenantContext'
 
@@ -105,18 +107,23 @@ function trustDids(dids: string[]): TrustedIssuersForVerificationResult<TrustedI
   return { trustedIssuers: dids.map((did) => ({ method: 'did', issuance: did })) }
 }
 
+interface DidTrustEvaluation {
+  state: IssuerTrustState
+  result: TrustedIssuersForVerificationResult
+}
+
 /** The DID issuers trusted for a credential signed by `didUrl`, from the trust list or the trust service. */
-async function resolveTrustedDidIssuers(
+async function evaluateDidTrust(
   agentContext: AgentContext,
   didUrl: string,
   isDedicated: boolean,
-): Promise<TrustedIssuersForVerificationResult> {
+): Promise<DidTrustEvaluation> {
   if (getAuthType() === AuthTypes.ClientAuth) {
     const did = parseDid(didUrl).did
     // The trust service matches one DID at a time, scoped to the tenant.
     const tenantId = tenantIdFromContextCorrelationId(agentContext.contextCorrelationId)
     const trusted = await checkDidTrust(did, isDedicated, tenantId)
-    return trusted ? trustDids([did]) : trustNothing
+    return { state: trusted ? 'trusted' : 'untrusted', result: trusted ? trustDids([did]) : trustNothing }
   }
 
   const { dids } = await fetchTrustList()
@@ -125,7 +132,8 @@ async function resolveTrustedDidIssuers(
       '[resolveTrustedDidIssuers] TRUST_LIST_DIDS_ENABLED is set, but the trust list has no "dids" member',
     )
   }
-  return trustDids(dids)
+  const did = parseDid(didUrl).did
+  return { state: dids.includes(did) ? 'trusted' : 'untrusted', result: trustDids(dids) }
 }
 
 /**
@@ -134,6 +142,10 @@ async function resolveTrustedDidIssuers(
  *
  * For a DID-signed credential, with the DID trust list enabled, the signer must be in the trust list. If the trust list
  * cannot be read, nothing is trusted, unless `ALLOW_TRUST_LIST_FALLBACK=true` outside production.
+ *
+ * When the holder is receiving a credential (inside {@link runInHolderReceiptContext}) and
+ * `TRUST_LIST_HOLDER_POLICY` is not `reject`, the decision is recorded on the credential instead of rejecting it, so
+ * the holder can accept or reject it. Verification outside receipt stays strict.
  */
 export function createDidTrustListHook(options: {
   isDedicated: boolean
@@ -142,9 +154,25 @@ export function createDidTrustListHook(options: {
     if (signer.method !== 'did' || !CREDENTIAL_VERIFICATION_TYPES.has(verification.type)) return undefined
     if (!isDidTrustListEnabled()) return undefined
 
+    const lenientReceipt = isHolderReceiptLenient()
+
     try {
-      return await resolveTrustedDidIssuers(agentContext, signer.didUrl, options.isDedicated)
+      const { state, result } = await evaluateDidTrust(agentContext, signer.didUrl, options.isDedicated)
+      if (lenientReceipt) {
+        recordIssuerTrustDecision(signer.didUrl, state)
+        return undefined
+      }
+      return result
     } catch (error) {
+      if (lenientReceipt) {
+        recordIssuerTrustDecision(signer.didUrl, 'unknown')
+        agentContext.config.logger.warn(
+          '[didTrustList] DID trust list lookup failed while receiving a credential, storing it with an unknown issuer',
+          { error: error instanceof Error ? error.message : String(error) },
+        )
+        return undefined
+      }
+
       if (allowsDidTrustListFallback()) {
         agentContext.config.logger.warn(
           '[didTrustList] DID trust list lookup failed, accepting the DID signer (ALLOW_TRUST_LIST_FALLBACK=true outside production)',

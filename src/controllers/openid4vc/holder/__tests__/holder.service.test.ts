@@ -43,6 +43,9 @@ jest.mock('@credo-ts/core', () => ({
   },
   W3cCredentialRepository: class {},
   W3cCredentialService: class {},
+  W3cV2CredentialRecord: class {},
+  W3cV2CredentialRepository: class {},
+  SdJwtVcRepository: class {},
   DcqlError: class DcqlError extends Error {},
   JsonTransformer: { toJSON: (record: object) => ({ ...record }) },
 }))
@@ -1212,5 +1215,71 @@ describe('HolderService VCDM 2.0 ldp_vc records', () => {
 
     expect(agentReq.agent.genericRecords.deleteById).toHaveBeenCalledWith('abc')
     expect(agentReq.agent.dependencyManager.resolve).not.toHaveBeenCalled()
+  })
+})
+
+describe('acceptCredentialIssuerTrust', () => {
+  const trustRecord = (tags: Record<string, string>) => {
+    const record: any = {
+      id: 'credential-1',
+      tags: { ...tags },
+      getTags: () => record.tags,
+      setTags: (update: Record<string, string>) => {
+        record.tags = { ...record.tags, ...update }
+      },
+    }
+    return record
+  }
+
+  const agentReqFor = (record: any) => ({
+    agent: {
+      w3cCredentials: { getById: jest.fn().mockResolvedValue(record) },
+      sdJwtVc: { getById: jest.fn().mockRejectedValue(new Error('not found')) },
+      w3cV2Credentials: { getById: jest.fn().mockRejectedValue(new Error('not found')) },
+      genericRecords: { findById: jest.fn().mockResolvedValue(null) },
+      dependencyManager: { resolve: jest.fn() },
+    },
+  })
+
+  it('marks an untrusted credential as accepted', async () => {
+    const record = trustRecord({ issuerTrust: 'untrusted', issuerTrustAccepted: 'false' })
+    const agentReq: any = agentReqFor(record)
+
+    const result: any = await new HolderService().acceptCredentialIssuerTrust(agentReq, {
+      credentialId: 'credential-1',
+      credentialType: 'w3c-vc' as any,
+    })
+
+    expect(record.tags.issuerTrustAccepted).toBe('true')
+    expect(result.issuerTrust).toBe('untrusted')
+    expect(result.issuerTrustAccepted).toBe(true)
+  })
+
+  it('rejects a credential with no recorded trust state', async () => {
+    const agentReq: any = agentReqFor(trustRecord({}))
+    await expect(
+      new HolderService().acceptCredentialIssuerTrust(agentReq, {
+        credentialId: 'credential-1',
+        credentialType: 'w3c-vc' as any,
+      }),
+    ).rejects.toThrow('no recorded issuer trust state')
+  })
+
+  it('fails when the credential does not exist', async () => {
+    const agentReq: any = {
+      agent: {
+        w3cCredentials: { getById: jest.fn().mockRejectedValue(new Error('not found')) },
+        sdJwtVc: { getById: jest.fn().mockRejectedValue(new Error('not found')) },
+        w3cV2Credentials: { getById: jest.fn().mockRejectedValue(new Error('not found')) },
+        genericRecords: { findById: jest.fn().mockResolvedValue(null) },
+      },
+    }
+
+    await expect(
+      new HolderService().acceptCredentialIssuerTrust(agentReq, {
+        credentialId: 'missing',
+        credentialType: 'w3c-vc' as any,
+      }),
+    ).rejects.toThrow('not found')
   })
 })

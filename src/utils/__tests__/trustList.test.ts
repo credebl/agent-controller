@@ -15,6 +15,7 @@ jest.mock('../logger', () => ({
 jest.mock('../helpers', () => ({ checkDidTrust: jest.fn() }))
 
 import { checkDidTrust } from '../helpers'
+import { recordedIssuerTrust, runInHolderReceiptContext } from '../holderReceiptContext'
 import { createDidTrustListHook, parseTrustList } from '../trustList'
 
 const ISSUER = 'did:web:issuer.example.com'
@@ -155,6 +156,49 @@ describe('DID trust list hook', () => {
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'))
     const context = agentContext()
     await expect(hook(context, { signer: didSigner(), verification: credential })).resolves.toBeUndefined()
+  })
+
+  describe('holder receipt', () => {
+    const receipt = <T>(callback: () => Promise<T>) => runInHolderReceiptContext(callback)
+
+    it('records an untrusted issuer and stores the credential instead of rejecting it', async () => {
+      respondWith({ certificates: [CERT], dids: [OTHER] })
+      const decision = await receipt(async () => {
+        await expect(hook(agentContext(), { signer: didSigner(), verification: credential })).resolves.toBeUndefined()
+        return recordedIssuerTrust(ISSUER)
+      })
+      expect(decision).toBe('untrusted')
+    })
+
+    it('records a trusted issuer', async () => {
+      respondWith({ certificates: [CERT], dids: [ISSUER] })
+      const decision = await receipt(async () => {
+        await expect(hook(agentContext(), { signer: didSigner(), verification: credential })).resolves.toBeUndefined()
+        return recordedIssuerTrust(ISSUER)
+      })
+      expect(decision).toBe('trusted')
+    })
+
+    it('records an unknown issuer when the trust list cannot be read', async () => {
+      fetchMock.mockRejectedValue(new Error('ECONNREFUSED'))
+      const decision = await receipt(async () => {
+        await expect(hook(agentContext(), { signer: didSigner(), verification: credential })).resolves.toBeUndefined()
+        return recordedIssuerTrust(ISSUER)
+      })
+      expect(decision).toBe('unknown')
+    })
+
+    it('still rejects at receipt with TRUST_LIST_HOLDER_POLICY=reject', async () => {
+      process.env.TRUST_LIST_HOLDER_POLICY = 'reject'
+      respondWith({ certificates: [CERT], dids: [OTHER] })
+      const decision = await receipt(async () => {
+        await expect(hook(agentContext(), { signer: didSigner(), verification: credential })).resolves.toEqual({
+          trustedIssuers: [{ method: 'did', issuance: OTHER }],
+        })
+        return recordedIssuerTrust(ISSUER)
+      })
+      expect(decision).toBeUndefined()
+    })
   })
 
   describe('ClientAuth', () => {

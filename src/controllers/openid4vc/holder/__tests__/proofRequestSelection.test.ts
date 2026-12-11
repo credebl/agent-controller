@@ -5,6 +5,9 @@ import {
   applyDcqlSelection,
   applyPresentationExchangeSelection,
   assertDcqlSelectionResponseCompatibility,
+  assertNoPendingIssuerCredentials,
+  filterPendingIssuerCredentialsFromDcql,
+  filterPendingIssuerCredentialsFromPex,
   restrictDcqlQueryResultToSelection,
 } from '../proofRequestSelection'
 
@@ -620,5 +623,82 @@ describe('restrictDcqlQueryResultToSelection', () => {
       (withSets as unknown as { credential_matches: { pid: { valid_credentials: unknown[] } } }).credential_matches.pid
         .valid_credentials,
     ).toHaveLength(1)
+  })
+})
+
+describe('pending issuer trust filtering', () => {
+  const record = (id: string, tags: Record<string, unknown> = {}) => ({ id, getTags: () => tags })
+  const pending = { issuerTrust: 'untrusted', issuerTrustAccepted: 'false' }
+  const accepted = { issuerTrust: 'untrusted', issuerTrustAccepted: 'true' }
+
+  it('removes unaccepted untrusted credentials from a DCQL match', () => {
+    const queryResult = {
+      credentials: [{ id: 'pid' }],
+      credential_matches: {
+        pid: {
+          success: true,
+          valid_credentials: [{ record: record('pending', pending) }, { record: record('accepted', accepted) }],
+        },
+      },
+    } as never
+
+    const result = filterPendingIssuerCredentialsFromDcql(queryResult) as unknown as {
+      credential_matches: { pid: { success: boolean; valid_credentials: Array<{ record: { id: string } }> } }
+    }
+    expect(result.credential_matches.pid.valid_credentials.map((c) => c.record.id)).toEqual(['accepted'])
+  })
+
+  it('marks a DCQL match unsatisfiable when every credential is pending', () => {
+    const queryResult = {
+      credential_matches: { pid: { success: true, valid_credentials: [{ record: record('pending', pending) }] } },
+    } as never
+
+    const result = filterPendingIssuerCredentialsFromDcql(queryResult) as unknown as {
+      credential_matches: { pid: { success: boolean } }
+    }
+    expect(result.credential_matches.pid.success).toBe(false)
+  })
+
+  it('leaves a DCQL result without pending credentials unchanged', () => {
+    const queryResult = {
+      credential_matches: { pid: { success: true, valid_credentials: [{ record: record('accepted', accepted) }] } },
+    } as never
+    expect(filterPendingIssuerCredentialsFromDcql(queryResult)).toBe(queryResult)
+  })
+
+  it('removes unaccepted untrusted credentials from presentation exchange', () => {
+    const credentialsForRequest = {
+      requirements: [
+        {
+          submissionEntry: [
+            {
+              inputDescriptorId: 'role',
+              verifiableCredentials: [
+                { credentialRecord: record('pending', pending) },
+                { credentialRecord: record('trusted', { issuerTrust: 'trusted' }) },
+              ],
+            },
+          ],
+        },
+      ],
+    } as never
+
+    const result = filterPendingIssuerCredentialsFromPex(credentialsForRequest) as unknown as {
+      requirements: Array<{
+        submissionEntry: Array<{ verifiableCredentials: Array<{ credentialRecord: { id: string } }> }>
+      }>
+    }
+    expect(result.requirements[0].submissionEntry[0].verifiableCredentials.map((c) => c.credentialRecord.id)).toEqual([
+      'trusted',
+    ])
+  })
+
+  it('throws before presenting an unaccepted untrusted credential', () => {
+    expect(() =>
+      assertNoPendingIssuerCredentials({ proofFormats: { entry: { credentialRecord: record('pending', pending) } } }),
+    ).toThrow('untrusted issuer')
+    expect(() =>
+      assertNoPendingIssuerCredentials({ proofFormats: { entry: { credentialRecord: record('ok', accepted) } } }),
+    ).not.toThrow()
   })
 })

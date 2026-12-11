@@ -128,6 +128,15 @@ export class HolderController extends Controller {
     return await holderService.decodeSdJwt(request, body)
   }
 
+  /**
+   * Accept a received credential whose issuer is not trusted (or could not be checked). Until it is accepted, the
+   * credential is kept out of automatic presentation selection. Reject it with `DELETE /credential`.
+   */
+  @Post('credential/accept-trust')
+  public async acceptCredentialIssuerTrust(@Request() agentReq: Req, @Body() body: DeleteCredentialBody) {
+    return await holderService.acceptCredentialIssuerTrust(agentReq, body)
+  }
+
   @Delete('credential')
   public async delete(@Request() agentReq: Req, @Body() body: DeleteCredentialBody) {
     return await holderService.deleteCredential(agentReq, body)

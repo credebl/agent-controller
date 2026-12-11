@@ -30,8 +30,9 @@ import {
   W3cCredentialRecord,
   W3cCredentialRepository,
   W3cCredentialService,
+  W3cV2CredentialRecord,
+  W3cV2CredentialRepository,
   JsonTransformer,
-  // W3cV2CredentialRecord,
   // W3cV2CredentialService,
 } from '@credo-ts/core'
 import {
@@ -41,7 +42,14 @@ import {
 } from '@credo-ts/openid4vc'
 
 import { StatusException } from '../../../errors/StatusException'
-import { BadRequestError } from '../../../errors/errors'
+import { BadRequestError, NotFoundError } from '../../../errors/errors'
+import { runInHolderReceiptContext } from '../../../utils/holderReceiptContext'
+import {
+  annotateRecordsFromReceipt,
+  getIssuerTrust,
+  isIssuerTrustPending,
+  markIssuerTrustAccepted,
+} from '../../../utils/issuerTrust'
 import { LDP_VC_V2_RECORD_TAG } from '../../../vc-jsonld/ldpV2Record'
 import { installOpenId4VciV2LdpHolder } from '../../../vc-jsonld/oid4vciV2Holder'
 import { CredentialType } from '../types/holder.types'
@@ -58,6 +66,8 @@ import {
   applyDcqlSelection,
   applyPresentationExchangeSelection,
   assertDcqlSelectionResponseCompatibility,
+  filterPendingIssuerCredentialsFromDcql,
+  filterPendingIssuerCredentialsFromPex,
   restrictDcqlQueryResultToSelection,
 } from './proofRequestSelection'
 type FilterValue = string | string[] | undefined
@@ -285,9 +295,12 @@ export class HolderService {
     const data = filtered.slice(start, end).map((record) => {
       const recordJson = JsonTransformer.toJSON(record) as Record<string, unknown>
       const recordTags = record.getTags ? record.getTags() : (recordJson.tags as any)
+      const issuerTrust = getIssuerTrust(record)
       return {
         ...recordJson,
         tags: recordTags,
+        // `issuerTrust` is `untrusted`/`unknown` until the holder accepts the credential, see acceptCredentialIssuerTrust.
+        ...(issuerTrust ? { issuerTrust, issuerTrustPending: isIssuerTrustPending(record) } : {}),
       }
     })
 
@@ -450,22 +463,31 @@ export class HolderService {
     }
 
     const tokenResponse = await agentReq.agent.modules.openid4vc.holder.requestToken({ ...options })
-    const credentialResponse = await agentReq.agent.modules.openid4vc.holder.requestCredentials({
-      ...options,
-      credentialConfigurationIds,
-      credentialBindingResolver: getCredentialBindingResolver({
-        requestBatch: false,
-        holderDidUrl: binding.holderDidUrl,
-        bindingPolicy: binding.policy,
-        didMethod: binding.didMethod,
-        signatureAlgorithm: binding.signatureAlgorithm,
-      }),
-      ...(binding.signatureAlgorithm
-        ? {
-            allowedProofOfPossessionSignatureAlgorithms: [binding.signatureAlgorithm as Kms.KnownJwaSignatureAlgorithm],
-          }
-        : {}),
-      ...tokenResponse,
+    const credentialResponse = await runInHolderReceiptContext(async () => {
+      const response = await agentReq.agent.modules.openid4vc.holder.requestCredentials({
+        ...options,
+        credentialConfigurationIds,
+        credentialBindingResolver: getCredentialBindingResolver({
+          requestBatch: false,
+          holderDidUrl: binding.holderDidUrl,
+          bindingPolicy: binding.policy,
+          didMethod: binding.didMethod,
+          signatureAlgorithm: binding.signatureAlgorithm,
+        }),
+        ...(binding.signatureAlgorithm
+          ? {
+              allowedProofOfPossessionSignatureAlgorithms: [
+                binding.signatureAlgorithm as Kms.KnownJwaSignatureAlgorithm,
+              ],
+            }
+          : {}),
+        ...tokenResponse,
+      })
+
+      // Tag the records here, while the hook's trust decisions are still in scope, then store them below as usual.
+      annotateRecordsFromReceipt(response.credentials.map(({ record }) => record))
+
+      return response
     })
 
     const notificationContext: CredentialNotificationContext = {
@@ -740,10 +762,24 @@ export class HolderService {
   }
 
   public async resolveProofRequest(agentReq: Req, body: ResolveProofRequest) {
-    return (await agentReq.agent.modules.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(
+    const resolved = await agentReq.agent.modules.openid4vc.holder.resolveOpenId4VpAuthorizationRequest(
       body.proofRequestUri,
       body.options,
-    )) as any
+    )
+    this.omitPendingIssuerCredentials(resolved)
+    return resolved as any
+  }
+
+  /** Keeps credentials with pending issuer trust out of what is offered to the caller. */
+  private omitPendingIssuerCredentials(resolved: any): void {
+    if (resolved?.dcql?.queryResult) {
+      resolved.dcql.queryResult = filterPendingIssuerCredentialsFromDcql(resolved.dcql.queryResult)
+    }
+    if (resolved?.presentationExchange?.credentialsForRequest) {
+      resolved.presentationExchange.credentialsForRequest = filterPendingIssuerCredentialsFromPex(
+        resolved.presentationExchange.credentialsForRequest,
+      )
+    }
   }
 
   public async acceptPresentationRequest(agentReq: Req, body: AcceptProofRequest) {
@@ -751,6 +787,7 @@ export class HolderService {
       body.proofRequestUri,
       body.options,
     )
+    this.omitPendingIssuerCredentials(resolved)
 
     let acceptOptions: any = {
       authorizationRequestPayload: resolved.authorizationRequestPayload,
@@ -853,6 +890,79 @@ export class HolderService {
       throw new Error(`Credential with id ${credentialId} not found`)
     } else {
       throw new Error(`Unsupported credential type: ${credentialType}`)
+    }
+  }
+
+  /**
+   * Accept a credential whose issuer is not trusted (or could not be checked). Until it is accepted, the credential is
+   * kept out of automatic presentation selection. Trusted credentials are already accepted when received.
+   */
+  public async acceptCredentialIssuerTrust(agentReq: Req, { credentialId }: DeleteCredentialBody) {
+    const record = await this.findCredentialRecord(agentReq, credentialId)
+    if (!record) {
+      throw new NotFoundError(`Credential with id ${credentialId} not found`)
+    }
+
+    if (!isIssuerTrustPending(record)) {
+      const state = getIssuerTrust(record)
+      if (state === undefined) {
+        throw new BadRequestError(`Credential with id ${credentialId} has no recorded issuer trust state`)
+      }
+      return {
+        ...JsonTransformer.toJSON(record),
+        tags: record.getTags ? record.getTags() : (record as any).tags,
+        issuerTrust: state,
+        issuerTrustAccepted: true,
+      }
+    }
+
+    markIssuerTrustAccepted(record)
+    await this.persistCredentialRecord(agentReq, record)
+
+    return {
+      ...JsonTransformer.toJSON(record),
+      tags: record.getTags ? record.getTags() : (record as any).tags,
+      issuerTrust: getIssuerTrust(record),
+      issuerTrustAccepted: true,
+    }
+  }
+
+  private async findCredentialRecord(agentReq: Req, credentialId: string): Promise<any | undefined> {
+    const agent = agentReq.agent as any
+    try {
+      return await agent.w3cCredentials.getById(credentialId)
+    } catch {
+      // not a W3C 1.1 record
+    }
+    try {
+      return await agent.sdJwtVc.getById(credentialId)
+    } catch {
+      // not an SD-JWT record
+    }
+    try {
+      return await agent.w3cV2Credentials.getById(credentialId)
+    } catch {
+      // not a W3C 2.0 record
+    }
+    return (await agent.genericRecords.findById(credentialId)) ?? undefined
+  }
+
+  private async persistCredentialRecord(agentReq: Req, record: any): Promise<void> {
+    const agent = agentReq.agent as any
+    if (record instanceof W3cCredentialRecord) {
+      await agent.dependencyManager.resolve(W3cCredentialRepository).update(agent.context, record)
+      return
+    }
+    if (record instanceof SdJwtVcRecord) {
+      await agent.sdJwtVc.update(record)
+      return
+    }
+    if (record instanceof W3cV2CredentialRecord) {
+      await agent.dependencyManager.resolve(W3cV2CredentialRepository).update(agent.context, record)
+      return
+    }
+    if (record instanceof GenericRecord) {
+      await agent.genericRecords.update(record)
     }
   }
 

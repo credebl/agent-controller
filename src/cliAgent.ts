@@ -69,6 +69,7 @@ import { buildPurgeConfig } from './purge/PurgeTypes'
 import { setupServer } from './server'
 import { isCustomDocumentLoaderEnabled } from './utils/config'
 import { CustomDocumentLoader } from './utils/customDocumentLoader'
+import { installDidCommHolderTrustAnnotation } from './utils/didCommTrust'
 import { generateSecretKey } from './utils/helpers'
 import { getIndyModules, resolveIndyNetworks, type IndyLedgerConfig, type IndyNetworks } from './utils/indyLedger'
 import { NodeKmsModule } from './utils/kms/nodeKms'
@@ -369,6 +370,9 @@ const getWithTenantModules = (
 // }
 
 export async function runRestAgent(restConfig: AriesRestConfig) {
+  // Receive untrusted-issuer DIDComm credentials and annotate them, so the holder can accept or reject them.
+  installDidCommHolderTrustAnnotation()
+
   const {
     endpoints,
     schemaFileServerURL,

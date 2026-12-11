@@ -8,7 +8,20 @@ import {
   DidCommCredentialRole,
   DidCommRouting,
 } from '@credo-ts/didcomm'
-import { Body, Controller, Get, Path, Post, Route, Tags, Example, Query, Security, Request } from '@tsoa/runtime'
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Path,
+  Post,
+  Route,
+  Tags,
+  Example,
+  Query,
+  Security,
+  Request,
+} from '@tsoa/runtime'
 import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
@@ -18,6 +31,7 @@ import { ForbiddenError } from '../../../errors/errors'
 import { PurgeRecordType } from '../../../purge/PurgeTypes'
 import { SchedulePurge } from '../../../purge/decorators/SchedulePurge'
 import { AgentType } from '../../../types'
+import { acceptCredentialExchangeIssuerTrust, getCredentialExchangeIssuerTrust } from '../../../utils/issuerTrust'
 import { checkAndCreateBitstringStatusList, revokeBitstringInStatusList } from '../../../utils/statusListService'
 import { CredentialExchangeRecordExample, RecordId } from '../../examples'
 import {
@@ -71,7 +85,13 @@ export class CredentialController extends Controller {
         role,
       })
 
-      return credentials.map((c) => c.toJSON())
+      return await Promise.all(
+        credentials.map(async (credential) => {
+          const json = credential.toJSON()
+          const issuerTrust = await getCredentialExchangeIssuerTrust(request.agent.context, credential)
+          return issuerTrust ? { ...json, ...issuerTrust } : json
+        }),
+      )
     } catch (error) {
       throw ErrorHandlingService.handle(error)
     }
@@ -114,7 +134,38 @@ export class CredentialController extends Controller {
   public async getCredentialById(@Request() request: Req, @Path('credentialRecordId') credentialRecordId: RecordId) {
     try {
       const credential = await request.agent.modules.didcomm.credentials.getById(credentialRecordId)
-      return credential.toJSON()
+      const json = credential.toJSON()
+      const issuerTrust = await getCredentialExchangeIssuerTrust(request.agent.context, credential)
+      return issuerTrust ? { ...json, ...issuerTrust } : json
+    } catch (error) {
+      throw ErrorHandlingService.handle(error)
+    }
+  }
+
+  /**
+   * Accept a received credential whose issuer is not trusted (or could not be checked). Until it is accepted, the
+   * credential is kept out of automatic presentation selection. Reject it with `DELETE /:credentialRecordId`.
+   */
+  @Post('/:credentialRecordId/accept-trust')
+  public async acceptIssuerTrust(@Request() request: Req, @Path('credentialRecordId') credentialRecordId: RecordId) {
+    try {
+      const credential = await request.agent.modules.didcomm.credentials.getById(credentialRecordId)
+      const issuerTrust = await acceptCredentialExchangeIssuerTrust(request.agent.context, credential)
+      const json = credential.toJSON()
+      return issuerTrust ? { ...json, ...issuerTrust } : json
+    } catch (error) {
+      throw ErrorHandlingService.handle(error)
+    }
+  }
+
+  /**
+   * Reject a received credential: delete the credential exchange record and the credentials it stored.
+   */
+  @Delete('/:credentialRecordId')
+  public async deleteCredential(@Request() request: Req, @Path('credentialRecordId') credentialRecordId: RecordId) {
+    try {
+      await request.agent.modules.didcomm.credentials.deleteById(credentialRecordId)
+      return { deleted: true }
     } catch (error) {
       throw ErrorHandlingService.handle(error)
     }
@@ -321,7 +372,9 @@ export class CredentialController extends Controller {
   public async credentialFormData(@Request() request: Req, @Path('credentialRecordId') credentialRecordId: string) {
     try {
       const credentialDetails = await request.agent.modules.didcomm.credentials.getFormatData(credentialRecordId)
-      return credentialDetails
+      const credential = await request.agent.modules.didcomm.credentials.getById(credentialRecordId)
+      const issuerTrust = await getCredentialExchangeIssuerTrust(request.agent.context, credential)
+      return issuerTrust ? { ...credentialDetails, ...issuerTrust } : credentialDetails
     } catch (error) {
       throw ErrorHandlingService.handle(error)
     }

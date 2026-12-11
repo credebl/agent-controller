@@ -16,6 +16,7 @@ import ErrorHandlingService from '../../../errorHandlingService'
 import { PurgeRecordType } from '../../../purge/PurgeTypes'
 import { SchedulePurge } from '../../../purge/decorators/SchedulePurge'
 import { ProofRecordExample, RecordId } from '../../examples'
+import { assertNoPendingIssuerCredentials } from '../../openid4vc/holder/proofRequestSelection'
 import {
   AcceptProofProposal,
   CreateProofRequestOobOptions,
@@ -237,6 +238,8 @@ export class ProofController extends Controller {
       const requestedCredentials = await request.agent.modules.didcomm.proofs.selectCredentialsForRequest({
         proofExchangeRecordId: proofRecordId,
       })
+      // Do not present credentials whose issuer is untrusted until the holder accepts them.
+      assertNoPendingIssuerCredentials(requestedCredentials)
 
       const acceptProofRequest: AcceptProofRequestOptions = {
         proofExchangeRecordId: proofRecordId,

@@ -5,6 +5,8 @@ import type { DidCommCredentialStateChangedEvent } from '@credo-ts/didcomm'
 
 import { DidCommCredentialEventTypes } from '@credo-ts/didcomm'
 
+import { getCredentialExchangeIssuerTrust } from '../utils/issuerTrust'
+
 import { sendWebSocketEvent } from './WebSocketEvents'
 import { sendWebhookEvent } from './WebhookEvent'
 
@@ -44,18 +46,26 @@ export const credentialEvents = async (agent: Agent, config: ServerConfig) => {
       }
 
       let formatData = null
+      let issuerTrust: Awaited<ReturnType<typeof getCredentialExchangeIssuerTrust>> = undefined
       if (tenantId && tenantId !== 'default') {
         await (agent as Agent<RestMultiTenantAgentModules>).modules.tenants.withTenantAgent(
           { tenantId: body.contextCorrelationId as string },
           async (tenantAgent) => {
             formatData = await tenantAgent.modules.didcomm.credentials.getFormatData(record.id)
+            issuerTrust = await getCredentialExchangeIssuerTrust(tenantAgent.context, record)
           },
         )
       } else {
         formatData = await agent.modules.didcomm.credentials.getFormatData(record.id)
+        issuerTrust = await getCredentialExchangeIssuerTrust(agent.context, record)
       }
 
       body.credentialData = formatData
+      if (issuerTrust) {
+        body.issuerTrust = issuerTrust.issuerTrust
+        body.issuerTrustAccepted = issuerTrust.issuerTrustAccepted
+        body.issuerTrustPending = issuerTrust.issuerTrustPending
+      }
 
       if (config.webhookUrl) {
         await sendWebhookEvent(config.webhookUrl + '/credentials', body, agent.config.logger)

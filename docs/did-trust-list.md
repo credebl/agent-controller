@@ -6,12 +6,13 @@ The DID issuer trust list adds the same check for DID-signed credentials: the is
 
 ## Turning it on
 
-| Variable                       | Meaning                                                                               |
-| ------------------------------ | ------------------------------------------------------------------------------------- |
-| `TRUST_LIST_DIDS_ENABLED=true` | Enforce the DID trust list. Unset or any other value: DID issuers are not checked.    |
-| `TRUST_LIST_URL`               | NoAuth: the trust list JSON (below). ClientAuth: unchanged, used for certificates.    |
-| `TRUST_SERVICE_DID_VERIFY_URL` | ClientAuth only, required with the flag: the trust service's `POST /api/dids/verify`. |
-| `ALLOW_TRUST_LIST_FALLBACK`    | `true` skips the DID check when the trust list can't be read, **outside production**. |
+| Variable                       | Meaning                                                                                                                |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `TRUST_LIST_DIDS_ENABLED=true` | Enforce the DID trust list. Unset or any other value: DID issuers are not checked.                                     |
+| `TRUST_LIST_URL`               | NoAuth: the trust list JSON (below). ClientAuth: unchanged, used for certificates.                                     |
+| `TRUST_SERVICE_DID_VERIFY_URL` | ClientAuth only, required with the flag: the trust service's `POST /api/dids/verify`.                                  |
+| `ALLOW_TRUST_LIST_FALLBACK`    | `true` skips the DID check when the trust list can't be read, **outside production**.                                  |
+| `TRUST_LIST_HOLDER_POLICY`     | `prompt` (default): store an untrusted credential and let the holder accept/reject it. `reject`: refuse it at receipt. |
 
 ### NoAuth: trust list JSON
 
@@ -45,7 +46,9 @@ carry no organisation, so the service resolves the organisation from `tenantId`.
 
 ## Behaviour
 
-| Situation (flag on)                                     | DID-signed credential                        |
+Verification (the agent as verifier, `POST /agent/credential/verify`, or an explicit trust check) is always strict:
+
+| Situation (flag on)                                     | Verified DID-signed credential               |
 | ------------------------------------------------------- | -------------------------------------------- |
 | Issuer DID is listed / verified                         | accepted                                     |
 | Issuer DID is not listed / not verified                 | rejected: `Signer did <did> is not trusted`  |
@@ -60,6 +63,36 @@ The fallback is stricter than the X.509 one on purpose: for certificates it fall
 certificates, but for DIDs there is nothing to fall back to, so skipping the check would trust every DID.
 
 A `trustedIssuers` list sent to `POST /agent/credential/verify` still takes precedence for that request.
+
+### Receiving credentials (holder): accept or reject
+
+The signature of a received credential is still verified. If it is valid but the issuer is not trusted, the wallet
+does not throw the credential away: with `TRUST_LIST_HOLDER_POLICY=prompt` (the default) the credential is stored with
+the issuer trust state, and the holder decides.
+
+| Issuer trust while receiving | Stored as | Usable for presentation       |
+| ---------------------------- | --------- | ----------------------------- |
+| Trusted                      | accepted  | yes                           |
+| Not trusted                  | pending   | only after the holder accepts |
+| Cannot be checked            | pending   | only after the holder accepts |
+
+The state is recorded in the credential tags (`issuerTrust`: `trusted` / `untrusted` / `unknown`, plus
+`issuerTrustAccepted`). It is also returned as top-level `issuerTrust`, `issuerTrustAccepted` and `issuerTrustPending`
+on paginated holder credential lists, on DIDComm credential APIs, and in DIDComm credential webhooks. Pending
+credentials are excluded from automatic DCQL / Presentation Exchange selection, and presenting one explicitly is
+rejected until it is accepted.
+
+| Transport | Accept                                                                                       | Reject                                                                            |
+| --------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| OID4VCI   | `POST /openid4vc/holder/credential/accept-trust` with `{ "credentialType", "credentialId" }` | `DELETE /openid4vc/holder/credential` with `{ "credentialType", "credentialId" }` |
+| DIDComm   | `POST /didcomm/credentials/{credentialRecordId}/accept-trust`                                | `DELETE /didcomm/credentials/{credentialRecordId}`                                |
+
+Accepting a DIDComm credential exchange accepts every credential it stored. Rejecting deletes the exchange and the
+credentials it stored.
+
+Set `TRUST_LIST_HOLDER_POLICY=reject` to keep the previous behaviour: an untrusted credential fails at receipt and is
+not stored. Verifiers are never affected by this setting: a verifier still rejects a presentation from an untrusted
+issuer until its own trust list trusts that issuer.
 
 ## What it covers
 
