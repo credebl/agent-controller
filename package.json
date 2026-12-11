@@ -38,6 +38,7 @@
     "test:v1-status-roundtrip": "node -r ts-node/register/transpile-only tests/v1-bitstring-roundtrip.smoke.ts",
     "test:bitstring-status-list": "node -r ts-node/register/transpile-only tests/bitstring-status-list.integration.ts",
     "test:integration": "OPENBAO_INTEGRATION=1 jest --config jest.integration.config.ts --runInBand",
+    "test:did-trust-list": "bun run build && node e2e/did-trust-list/didTrustList.probe.mjs && DID_TRUST_LIST_INTEGRATION=1 jest --config jest.integration.config.ts --runInBand e2e/did-trust-list",
     "test:no-indy": "bun run build && NO_INDY_LEDGER_INTEGRATION=1 jest --config jest.integration.config.ts --runInBand e2e/no-indy-ledger",
     "postinstall": "patch-package",
     "lint": "eslint --config eslint.config.mjs .",

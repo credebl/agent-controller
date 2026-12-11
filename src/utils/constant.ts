@@ -8,6 +8,8 @@ export const TRUST_SERVICE_ENV_KEYS = {
   CLIENT_ID: 'TRUST_SERVICE_CLIENT_ID',
   CLIENT_SECRET: 'TRUST_SERVICE_CLIENT_SECRET',
   TRUST_LIST_URL: 'TRUST_LIST_URL',
+  /** ClientAuth: the trust service's DID match endpoint, `POST /api/dids/verify`. */
+  DID_VERIFY_URL: 'TRUST_SERVICE_DID_VERIFY_URL',
 } as const
 export const keyAlgorithmToCurve: Partial<Record<KeyAlgorithm, Curve>> = {
   [KeyAlgorithm.Ed25519]: 'Ed25519',

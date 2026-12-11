@@ -50,6 +50,10 @@ export function validateAuthConfig(): void {
         throw new Error('[validateAuthConfig] TRUST_SERVICE_CLIENT_ID is required for ClientAuth')
       if (!process.env.TRUST_SERVICE_CLIENT_SECRET)
         throw new Error('[validateAuthConfig] TRUST_SERVICE_CLIENT_SECRET is required for ClientAuth')
+      if (process.env.TRUST_LIST_DIDS_ENABLED === 'true' && !process.env.TRUST_SERVICE_DID_VERIFY_URL)
+        throw new Error(
+          '[validateAuthConfig] TRUST_SERVICE_DID_VERIFY_URL is required for ClientAuth when TRUST_LIST_DIDS_ENABLED=true',
+        )
     },
   }
 

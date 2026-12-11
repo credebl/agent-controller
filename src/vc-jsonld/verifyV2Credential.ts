@@ -5,6 +5,7 @@ import { Ed25519Signature2018, Ed25519Signature2020, asArray, vcLibraries } from
 import { SUPPORTED_V2_PROOF_TYPES } from './constants'
 import { resolveDocumentLoader, withInlineContexts, type JsonLdDocumentLoader } from './documentLoader'
 import { createKmsKeyPairClass } from './kmsKeyPair'
+import { checkV2CredentialIssuerTrust } from './trustedIssuer'
 
 const SUITE_CLASSES: Record<string, any> = {
   Ed25519Signature2018,
@@ -20,6 +21,11 @@ export interface VerifyV2CredentialOptions {
    */
   checkStatus?: (options: { credential: JsonObject }) => { verified: boolean; error?: Error }
   documentLoader?: JsonLdDocumentLoader
+  /**
+   * Skip the trusted-issuer check, for credentials that are not issued to a holder (Bitstring status list credentials).
+   * Credo does not apply the issuer trust list to DID-signed status lists either.
+   */
+  skipIssuerTrust?: boolean
 }
 
 export interface VerifyV2CredentialResult {
@@ -81,6 +87,17 @@ export async function verifyV2Credential(
 
   const result = await vcLibraries.vc.verifyCredential(verifyOptions)
   const { verified: isValid, ...remainingResult } = result
+
+  if (isValid && !options.skipIssuerTrust) {
+    const trustError = await checkV2CredentialIssuerTrust(agentContext, options.credential)
+    if (trustError) {
+      return {
+        isValid: false,
+        validations: { vcJs: { isValid, ...remainingResult }, issuerIsTrusted: { isValid: false, error: trustError } },
+        error: trustError,
+      }
+    }
+  }
 
   return {
     isValid,

@@ -81,6 +81,7 @@ import {
   getX509CertsByClientToken,
   getX509CertsByUrl,
 } from './utils/oid4vc-agent'
+import { createDidTrustListHook } from './utils/trustList'
 import { verifyW3cPresentationStatus } from './utils/w3cPresentationStatus'
 
 export type Transports = 'ws' | 'http'
@@ -451,6 +452,8 @@ export async function runRestAgent(restConfig: AriesRestConfig) {
     // TODO: triage: not sure if we want it to be 'true', as it would mean parallel requests on BW
     // Setting it for now //TODO: check if this is needed
     allowInsecureHttpUrls: process.env.ALLOW_INSECURE_HTTP_URLS === 'true',
+    // DID issuer trust list (TRUST_LIST_DIDS_ENABLED). Tenant agents inherit it; X.509 chains keep using the X509Module hook.
+    getTrustedIssuersForVerification: createDidTrustListHook({ isDedicated: !afjConfig.tenancy }),
   }
 
   const networkConfig = await resolveIndyNetworks({ indyLedger, indyEnabled })
