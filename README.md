@@ -237,6 +237,8 @@ startup. See [Optional Indy ledger](docs/indy-ledger.md).
 - [DCQL queries in presentation requests: claim ids and values, `multiple`, `claim_sets`, `trusted_authorities`](docs/oid4vp-dcql-query.md)
 - [Choosing which credentials to present: `selectedCredentials` on `accept-proof-request`](docs/oid4vp-credential-selection.md)
 - [did:x509: import a CA issued certificate chain as a DID](docs/did-x509.md)
+- [DID issuer trust list: configuration, holder accept/reject, and APIs](docs/did-trust-list.md)
+- [Issuer trust governance: ecosystem decisions, issuer lifecycle, and holder wallet guidance](docs/issuer-trust-governance.md)
 - [Optional Indy ledger: running without Indy](docs/indy-ledger.md)
 - [Optional OpenBao KMS: configuration, key routing, and rollback](docs/openbao.md)
 - [OpenBao KMS end-to-end checklist](docs/openbao-e2e.md)
