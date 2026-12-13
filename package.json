@@ -92,7 +92,7 @@
     "patch-package": "^8.0.1",
     "reflect-metadata": "^0.2.2",
     "swagger-ui-express": "^4.4.0",
-    "tslog": "^3.3.3",
+    "tslog": "^5.5.0",
     "tsyringe": "^4.10.0",
     "uuid": "^13.0.0",
     "ws": "^8.21.3",
