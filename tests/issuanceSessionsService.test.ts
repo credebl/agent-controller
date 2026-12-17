@@ -268,6 +268,8 @@ describe('IssuanceSessionsService.revokeBySessionId', () => {
 
   it.each([
     [{ entries: [] }],
+    [{ entries: null }],
+    [{ entries: Array.from({ length: 101 }, (_, index) => ({ listId: 'bs-list', index })) }],
     [{ entries: [{ listId: 'bs-list', index: -1 }] }],
     [{ entries: [{ listId: 'bs-list', index: 1.5 }] }],
     [{ entries: [{ index: 1 }] }],

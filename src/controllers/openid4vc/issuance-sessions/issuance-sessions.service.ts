@@ -19,6 +19,9 @@ import {
 } from '../../../utils/statusListService'
 import { transformPayloadForVersion } from '../../../utils/vcContext'
 
+/** Most status list entries one revoke request may select. */
+export const MAX_REVOKE_ENTRIES = 100
+
 class IssuanceSessionsService {
   public async createCredentialOffer(options: OpenId4VcIssuanceSessionsCreateOffer, agentReq: Req) {
     const { credentials, publicIssuerId } = options
@@ -370,6 +373,9 @@ class IssuanceSessionsService {
     const { entries } = options
     if (!Array.isArray(entries) || entries.length === 0) {
       throw new BadRequestError('entries must be a non-empty array of { listId, index }')
+    }
+    if (entries.length > MAX_REVOKE_ENTRIES) {
+      throw new BadRequestError(`entries may select at most ${MAX_REVOKE_ENTRIES} credentials`)
     }
 
     const unique: { listId: string; index: number }[] = []
