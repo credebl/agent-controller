@@ -967,6 +967,43 @@ const models: TsoaRoute.Models = {
         "enums": ["OfferCreated","OfferUriRetrieved","AuthorizationInitiated","AuthorizationGranted","AccessTokenRequested","AccessTokenCreated","CredentialRequestReceived","CredentialsPartiallyIssued","Completed","Error"],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "RevokedIssuanceSessionEntry": {
+        "dataType": "refObject",
+        "properties": {
+            "credentialSupportedId": {"dataType":"string","required":true},
+            "listId": {"dataType":"string","required":true},
+            "index": {"dataType":"double","required":true},
+            "mechanism": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["bitstring"]},{"dataType":"enum","enums":["token"]}],"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "RevokeIssuanceSessionResult": {
+        "dataType": "refObject",
+        "properties": {
+            "message": {"dataType":"string","required":true},
+            "revoked": {"dataType":"array","array":{"dataType":"refObject","ref":"RevokedIssuanceSessionEntry"},"required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "RevokeIssuanceSessionEntry": {
+        "dataType": "refObject",
+        "properties": {
+            "listId": {"dataType":"string","required":true},
+            "index": {"dataType":"double","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "RevokeIssuanceSessionOptions": {
+        "dataType": "refObject",
+        "properties": {
+            "entries": {"dataType":"array","array":{"dataType":"refObject","ref":"RevokeIssuanceSessionEntry"}},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "SdJwtVcRecord": {
         "dataType": "refAlias",
         "type": {"ref":"Record_string.unknown_","validators":{}},
@@ -3649,6 +3686,7 @@ export function RegisterRoutes(app: Router) {
         const argsIssuanceSessionsController_revokeSessionById: Record<string, TsoaRoute.ParameterSchema> = {
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
                 issuanceSessionId: {"in":"path","name":"issuanceSessionId","required":true,"dataType":"string"},
+                body: {"in":"body","name":"body","ref":"RevokeIssuanceSessionOptions"},
         };
         app.post('/openid4vc/issuance-sessions/:issuanceSessionId/revoke',
             authenticateMiddleware([{"jwt":["tenant","dedicated"]}]),

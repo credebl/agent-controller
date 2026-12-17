@@ -8,7 +8,7 @@ import ErrorHandlingService from '../../../errorHandlingService'
 import { PurgeRecordType } from '../../../purge/PurgeTypes'
 import { SchedulePurge } from '../../../purge/decorators/SchedulePurge'
 // import { AgentWithRootOrTenant } from '../../types/agent'
-import { OpenId4VcIssuanceSessionsCreateOffer } from '../types/issuer.types'
+import { OpenId4VcIssuanceSessionsCreateOffer, RevokeIssuanceSessionOptions } from '../types/issuer.types'
 
 import { issuanceSessionService } from './issuance-sessions.service'
 
@@ -107,12 +107,18 @@ export class IssuanceSessionsController extends Controller {
   }
 
   /**
-   * Revoke credentials in an issuance session by session ID
+   * Revoke credentials in an issuance session by session ID.
+   * Without a body (or without `entries`) every credential of the session is revoked;
+   * with `entries`, only the credentials matching the given (listId, index) pairs are revoked.
    */
   @Post('{issuanceSessionId}/revoke')
-  public async revokeSessionById(@Request() request: Req, @Path('issuanceSessionId') issuanceSessionId: string) {
+  public async revokeSessionById(
+    @Request() request: Req,
+    @Path('issuanceSessionId') issuanceSessionId: string,
+    @Body() body?: RevokeIssuanceSessionOptions,
+  ) {
     try {
-      return await issuanceSessionService.revokeBySessionId(request, issuanceSessionId)
+      return await issuanceSessionService.revokeBySessionId(request, issuanceSessionId, body)
     } catch (error) {
       throw ErrorHandlingService.handle(error)
     }

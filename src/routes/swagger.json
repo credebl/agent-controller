@@ -2458,6 +2458,86 @@
 				],
 				"type": "string"
 			},
+			"RevokedIssuanceSessionEntry": {
+				"properties": {
+					"credentialSupportedId": {
+						"type": "string"
+					},
+					"listId": {
+						"type": "string"
+					},
+					"index": {
+						"type": "number",
+						"format": "double"
+					},
+					"mechanism": {
+						"type": "string",
+						"enum": [
+							"bitstring",
+							"token"
+						]
+					}
+				},
+				"required": [
+					"credentialSupportedId",
+					"listId",
+					"index",
+					"mechanism"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"RevokeIssuanceSessionResult": {
+				"properties": {
+					"message": {
+						"type": "string"
+					},
+					"revoked": {
+						"items": {
+							"$ref": "#/components/schemas/RevokedIssuanceSessionEntry"
+						},
+						"type": "array"
+					}
+				},
+				"required": [
+					"message",
+					"revoked"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"RevokeIssuanceSessionEntry": {
+				"properties": {
+					"listId": {
+						"type": "string",
+						"description": "Status list id of the credential to revoke, as stored in the session's StatusListInfo"
+					},
+					"index": {
+						"type": "number",
+						"format": "double",
+						"description": "Index of the credential in the status list (integer >= 0)"
+					}
+				},
+				"required": [
+					"listId",
+					"index"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"RevokeIssuanceSessionOptions": {
+				"properties": {
+					"entries": {
+						"items": {
+							"$ref": "#/components/schemas/RevokeIssuanceSessionEntry"
+						},
+						"type": "array",
+						"description": "Credentials to revoke, selected by (listId, index). When omitted, every credential\nof the session is revoked. When present it must be a non-empty array, and every\nentry must belong to the session."
+					}
+				},
+				"type": "object",
+				"additionalProperties": false
+			},
 			"SdJwtVcRecord": {
 				"$ref": "#/components/schemas/Record_string.unknown_"
 			},
@@ -7947,21 +8027,13 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"properties": {
-										"message": {
-											"type": "string"
-										}
-									},
-									"required": [
-										"message"
-									],
-									"type": "object"
+									"$ref": "#/components/schemas/RevokeIssuanceSessionResult"
 								}
 							}
 						}
 					}
 				},
-				"description": "Revoke credentials in an issuance session by session ID",
+				"description": "Revoke credentials in an issuance session by session ID.\nWithout a body (or without `entries`) every credential of the session is revoked;\nwith `entries`, only the credentials matching the given (listId, index) pairs are revoked.",
 				"tags": [
 					"oid4vc issuance sessions"
 				],
@@ -7982,7 +8054,17 @@
 							"type": "string"
 						}
 					}
-				]
+				],
+				"requestBody": {
+					"required": false,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RevokeIssuanceSessionOptions"
+							}
+						}
+					}
+				}
 			}
 		},
 		"/openid4vc/holder/sd-jwt-vcs": {

@@ -1,4 +1,8 @@
-import type { OpenId4VcIssuanceSessionsCreateOffer } from '../types/issuer.types'
+import type {
+  OpenId4VcIssuanceSessionsCreateOffer,
+  RevokeIssuanceSessionOptions,
+  RevokeIssuanceSessionResult,
+} from '../types/issuer.types'
 import type { Request as Req } from 'express'
 
 import { OpenId4VcIssuanceSessionRepository, type OpenId4VcIssuanceSessionState } from '@credo-ts/openid4vc'
@@ -15,6 +19,9 @@ import {
 } from '../../../utils/statusListService'
 import { transformPayloadForVersion } from '../../../utils/vcContext'
 
+/** Most status list entries one revoke request may select. */
+export const MAX_REVOKE_ENTRIES = 100
+
 class IssuanceSessionsService {
   public async createCredentialOffer(options: OpenId4VcIssuanceSessionsCreateOffer, agentReq: Req) {
     const { credentials, publicIssuerId } = options
@@ -24,10 +31,12 @@ class IssuanceSessionsService {
       throw new NotFoundError(`Issuer with id ${publicIssuerId} not found`)
     }
 
-    const offerStatusInfo: any[] = []
+    // Collected per credential position so StatusListInfo order matches `credentials`,
+    // regardless of the order in which the parallel status list calls complete.
+    const statusInfoByPosition: any[] = []
 
     const mappedCredentials = await Promise.all(
-      credentials.map(async (cred) => {
+      credentials.map(async (cred, position) => {
         const supported = issuer.credentialConfigurationsSupported[cred.credentialSupportedId]
 
         const format = cred.format as unknown as CredentialFormat
@@ -36,7 +45,7 @@ class IssuanceSessionsService {
 
         this.validateCredentialConfig(cred, supported, effectiveVersion)
 
-        const statusBlock = await this.processStatusList(cred, options, agentReq, offerStatusInfo)
+        const statusBlock = await this.processStatusList(cred, options, agentReq, statusInfoByPosition, position)
 
         const currentVct = cred.payload && 'vct' in cred.payload ? cred.payload.vct : undefined
         const statusProperty = isJsonLdFormat ? { credentialStatus: statusBlock } : { status: statusBlock }
@@ -56,6 +65,8 @@ class IssuanceSessionsService {
         }
       }),
     )
+
+    const offerStatusInfo = statusInfoByPosition.filter(Boolean)
 
     options.issuanceMetadata ||= {}
     options.issuanceMetadata.credentials = mappedCredentials
@@ -139,7 +150,8 @@ class IssuanceSessionsService {
     cred: any,
     options: OpenId4VcIssuanceSessionsCreateOffer,
     agentReq: Req,
-    offerStatusInfo: any[],
+    statusInfoByPosition: any[],
+    position: number,
   ) {
     if (!options.isRevocable) {
       return undefined
@@ -187,13 +199,14 @@ class IssuanceSessionsService {
       )
     }
 
-    offerStatusInfo.push({
+    statusInfoByPosition[position] = {
       credentialSupportedId: cred.credentialSupportedId,
       listId: effectiveStatusList.listId,
       index: effectiveStatusList.index,
       issuerDid: effectiveIssuerDid,
+      position,
       ...(isJsonLdFormat ? { mechanism: 'bitstring' } : {}),
-    })
+    }
 
     if (isJsonLdFormat) {
       return {
@@ -283,7 +296,13 @@ class IssuanceSessionsService {
     await issuanceSessionRepository.deleteById(agentReq.agent.context, sessionId)
   }
 
-  public async revokeBySessionId(agentReq: Req, sessionId: string) {
+  public async revokeBySessionId(
+    agentReq: Req,
+    sessionId: string,
+    options?: RevokeIssuanceSessionOptions,
+  ): Promise<RevokeIssuanceSessionResult> {
+    const requestedEntries = this.validateRevokeEntries(options)
+
     const issuanceSessionRepository = agentReq.agent.dependencyManager.resolve(OpenId4VcIssuanceSessionRepository)
     const record = await issuanceSessionRepository.findById(agentReq.agent.context, sessionId)
 
@@ -300,16 +319,81 @@ class IssuanceSessionsService {
       throw new BadRequestError('Cannot execute revocation: STATUS_LIST_SERVER_URL is not configured')
     }
 
-    await statusInfo.reduce(async (previous, info) => {
+    let toRevoke = statusInfo
+    if (requestedEntries) {
+      // Validate every requested entry before flipping anything.
+      const unknown = requestedEntries.filter(
+        (entry) => !statusInfo.some((info) => info.listId === entry.listId && info.index === entry.index),
+      )
+      if (unknown.length > 0) {
+        throw new BadRequestError(
+          `Entries not found in issuance session ${sessionId}: ${unknown
+            .map((entry) => `${entry.listId}#${entry.index}`)
+            .join(', ')}`,
+        )
+      }
+      toRevoke = statusInfo.filter((info) =>
+        requestedEntries.some((entry) => entry.listId === info.listId && entry.index === info.index),
+      )
+    }
+
+    const revoked: RevokeIssuanceSessionResult['revoked'] = []
+    await toRevoke.reduce(async (previous, info) => {
       await previous
       if (info.mechanism === 'bitstring') {
         await revokeBitstringInStatusList(agentReq.agent as any, info.listId, info.index, info.issuerDid)
       } else {
         await revokeCredentialInStatusList(agentReq.agent as any, info.listId, info.index, info.issuerDid)
       }
+      revoked.push({
+        credentialSupportedId: info.credentialSupportedId,
+        listId: info.listId,
+        index: info.index,
+        mechanism: info.mechanism === 'bitstring' ? 'bitstring' : 'token',
+      })
     }, Promise.resolve())
 
-    return { message: 'Credentials in session revoked successfully' }
+    return {
+      message: requestedEntries
+        ? 'Selected credentials in session revoked successfully'
+        : 'Credentials in session revoked successfully',
+      revoked,
+    }
+  }
+
+  /**
+   * Returns the de-duplicated entries to revoke, or undefined when every credential of the session
+   * should be revoked (no body / no `entries`).
+   */
+  private validateRevokeEntries(options?: RevokeIssuanceSessionOptions) {
+    if (options?.entries === undefined) {
+      return undefined
+    }
+
+    const { entries } = options
+    if (!Array.isArray(entries) || entries.length === 0) {
+      throw new BadRequestError('entries must be a non-empty array of { listId, index }')
+    }
+    if (entries.length > MAX_REVOKE_ENTRIES) {
+      throw new BadRequestError(`entries may select at most ${MAX_REVOKE_ENTRIES} credentials`)
+    }
+
+    const unique: { listId: string; index: number }[] = []
+    for (const entry of entries) {
+      if (
+        !entry ||
+        typeof entry.listId !== 'string' ||
+        entry.listId.length === 0 ||
+        !Number.isInteger(entry.index) ||
+        entry.index < 0
+      ) {
+        throw new BadRequestError('Each entry must be { listId: string, index: integer >= 0 }')
+      }
+      if (!unique.some((e) => e.listId === entry.listId && e.index === entry.index)) {
+        unique.push({ listId: entry.listId, index: entry.index })
+      }
+    }
+    return unique
   }
 }
 
