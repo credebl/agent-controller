@@ -211,3 +211,31 @@ export interface UpdateIssuerRecordOptions {
   credentialConfigurationsSupported: Record<string, CredentialConfigurationSupportedWithFormats>
   batchCredentialIssuance?: BatchCredentialIssuanceOptions
 }
+
+export interface RevokeIssuanceSessionEntry {
+  /** Status list id of the credential to revoke, as stored in the session's StatusListInfo */
+  listId: string
+  /** Index of the credential in the status list (integer >= 0) */
+  index: number
+}
+
+export interface RevokeIssuanceSessionOptions {
+  /**
+   * Credentials to revoke, selected by (listId, index). When omitted, every credential
+   * of the session is revoked. When present it must be a non-empty array, and every
+   * entry must belong to the session.
+   */
+  entries?: RevokeIssuanceSessionEntry[]
+}
+
+export interface RevokedIssuanceSessionEntry {
+  credentialSupportedId: string
+  listId: string
+  index: number
+  mechanism: 'bitstring' | 'token'
+}
+
+export interface RevokeIssuanceSessionResult {
+  message: string
+  revoked: RevokedIssuanceSessionEntry[]
+}

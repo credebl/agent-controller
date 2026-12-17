@@ -106,6 +106,7 @@ describe('IssuanceSessionsService.createCredentialOffer', () => {
         listId: 'list-1',
         index: 7,
         issuerDid: ISSUER_DID,
+        position: 0,
         mechanism: 'bitstring',
       },
     ])
@@ -144,6 +145,35 @@ describe('IssuanceSessionsService.createCredentialOffer', () => {
     })
     expect(options.issuanceMetadata.StatusListInfo[0].mechanism).toBeUndefined()
   })
+
+  it('keeps StatusListInfo in credentials order with a position, even when status lists resolve out of order', async () => {
+    const request = makeRequest()
+    // Make the first credential's status list creation finish last.
+    createStatusMock.mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    const sdJwt = (listId: string, index: number) => ({
+      credentialSupportedId: 'sdjwt-credential',
+      format: CredentialFormat.VcSdJwt,
+      payload: {},
+      signerOptions: { method: SignerMethod.Did, did: ISSUER_DID },
+      statusListDetails: { listId, index, listSize: 131072 },
+    })
+    const options: any = {
+      publicIssuerId: 'issuer-1',
+      isRevocable: true,
+      credentials: [sdJwt('list-a', 1), sdJwt('list-a', 2), sdJwt('list-b', 3)],
+    }
+
+    await issuanceSessionService.createCredentialOffer(options, request)
+
+    expect(
+      options.issuanceMetadata.StatusListInfo.map((info: any) => [info.position, info.listId, info.index]),
+    ).toEqual([
+      [0, 'list-a', 1],
+      [1, 'list-a', 2],
+      [2, 'list-b', 3],
+    ])
+    expect(options.issuanceMetadata.credentials.map((c: any) => c.payload.status.status_list.idx)).toEqual([1, 2, 3])
+  })
 })
 
 describe('IssuanceSessionsService.revokeBySessionId', () => {
@@ -161,10 +191,109 @@ describe('IssuanceSessionsService.revokeBySessionId', () => {
 
     await expect(issuanceSessionService.revokeBySessionId(request, 'session-1')).resolves.toEqual({
       message: 'Credentials in session revoked successfully',
+      revoked: [
+        { credentialSupportedId: undefined, listId: 'bitstring-list', index: 1, mechanism: 'bitstring' },
+        { credentialSupportedId: undefined, listId: 'sdjwt-list', index: 2, mechanism: 'token' },
+      ],
     })
 
     expect(revokeBitstringMock).toHaveBeenCalledWith(request.agent, 'bitstring-list', 1, ISSUER_DID)
     expect(revokeStatusMock).toHaveBeenCalledWith(request.agent, 'sdjwt-list', 2, ISSUER_DID)
     expect(revokeBitstringMock.mock.invocationCallOrder[0]).toBeLessThan(revokeStatusMock.mock.invocationCallOrder[0])
+  })
+
+  const sessionRecord = () => ({
+    issuanceMetadata: {
+      StatusListInfo: [
+        {
+          credentialSupportedId: 'ldp',
+          listId: 'bs-list',
+          index: 1,
+          issuerDid: ISSUER_DID,
+          mechanism: 'bitstring',
+          position: 0,
+        },
+        { credentialSupportedId: 'sd', listId: 'tok-list', index: 2, issuerDid: ISSUER_DID, position: 1 },
+        { credentialSupportedId: 'sd', listId: 'tok-list', index: 3, issuerDid: ISSUER_DID, position: 2 },
+      ],
+    },
+  })
+
+  it('revokes every entry when the body has no entries', async () => {
+    repository.findById.mockResolvedValueOnce(sessionRecord())
+
+    const result = await issuanceSessionService.revokeBySessionId(request, 'session-1', {})
+
+    expect(result.message).toBe('Credentials in session revoked successfully')
+    expect(result.revoked.map((r) => r.index)).toEqual([1, 2, 3])
+    expect(revokeBitstringMock).toHaveBeenCalledTimes(1)
+    expect(revokeStatusMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('revokes only the selected entries with the stored mechanism', async () => {
+    repository.findById.mockResolvedValueOnce(sessionRecord())
+
+    const result = await issuanceSessionService.revokeBySessionId(request, 'session-1', {
+      entries: [
+        { listId: 'tok-list', index: 3 },
+        { listId: 'bs-list', index: 1 },
+      ],
+    })
+
+    expect(result.revoked).toEqual([
+      { credentialSupportedId: 'ldp', listId: 'bs-list', index: 1, mechanism: 'bitstring' },
+      { credentialSupportedId: 'sd', listId: 'tok-list', index: 3, mechanism: 'token' },
+    ])
+    expect(revokeBitstringMock).toHaveBeenCalledTimes(1)
+    expect(revokeBitstringMock).toHaveBeenCalledWith(request.agent, 'bs-list', 1, ISSUER_DID)
+    expect(revokeStatusMock).toHaveBeenCalledTimes(1)
+    expect(revokeStatusMock).toHaveBeenCalledWith(request.agent, 'tok-list', 3, ISSUER_DID)
+  })
+
+  it('rejects with 400 and flips nothing when any entry is not in the session', async () => {
+    repository.findById.mockResolvedValueOnce(sessionRecord())
+
+    await expect(
+      issuanceSessionService.revokeBySessionId(request, 'session-1', {
+        entries: [
+          { listId: 'bs-list', index: 1 },
+          { listId: 'tok-list', index: 99 },
+        ],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 })
+
+    expect(revokeBitstringMock).not.toHaveBeenCalled()
+    expect(revokeStatusMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ entries: [] }],
+    [{ entries: [{ listId: 'bs-list', index: -1 }] }],
+    [{ entries: [{ listId: 'bs-list', index: 1.5 }] }],
+    [{ entries: [{ index: 1 }] }],
+    [{ entries: [{ credentialSupportedId: 'ldp' }] }],
+  ])('rejects malformed entries %j with 400', async (body) => {
+    repository.findById.mockResolvedValueOnce(sessionRecord())
+
+    await expect(issuanceSessionService.revokeBySessionId(request, 'session-1', body as any)).rejects.toMatchObject({
+      statusCode: 400,
+    })
+    expect(revokeBitstringMock).not.toHaveBeenCalled()
+    expect(revokeStatusMock).not.toHaveBeenCalled()
+  })
+
+  it('revokes duplicated entries only once', async () => {
+    repository.findById.mockResolvedValueOnce(sessionRecord())
+
+    const result = await issuanceSessionService.revokeBySessionId(request, 'session-1', {
+      entries: [
+        { listId: 'tok-list', index: 2 },
+        { listId: 'tok-list', index: 2 },
+      ],
+    })
+
+    expect(result.revoked).toEqual([{ credentialSupportedId: 'sd', listId: 'tok-list', index: 2, mechanism: 'token' }])
+    expect(revokeStatusMock).toHaveBeenCalledTimes(1)
+    expect(revokeBitstringMock).not.toHaveBeenCalled()
   })
 })
