@@ -1,6 +1,7 @@
 import type { OpenId4VcIssuanceSessionsCreateOffer } from '../types/issuer.types'
 import type { Request as Req } from 'express'
 
+import { getPublicJwkFromVerificationMethod } from '@credo-ts/core'
 import { OpenId4VcIssuanceSessionRepository, type OpenId4VcIssuanceSessionState } from '@credo-ts/openid4vc'
 
 import { CredentialFormat, SignerMethod } from '../../../enums/enum'
@@ -14,6 +15,7 @@ import {
   revokeCredentialInStatusList,
 } from '../../../utils/statusListService'
 import { transformPayloadForVersion } from '../../../utils/vcContext'
+import { DEFAULT_VCDM2_LDP_PROOF_TYPE, VCDM2_LDP_PROOF_TYPES } from '../../../vc-jsonld/constants'
 
 class IssuanceSessionsService {
   public async createCredentialOffer(options: OpenId4VcIssuanceSessionsCreateOffer, agentReq: Req) {
@@ -35,6 +37,7 @@ class IssuanceSessionsService {
         const effectiveVersion = options.version === 'v2.0' && isJsonLdFormat ? 'v2.0' : undefined
 
         this.validateCredentialConfig(cred, supported, effectiveVersion)
+        await this.validateLdpProofType(cred, effectiveVersion, agentReq)
 
         const statusBlock = await this.processStatusList(cred, options, agentReq, offerStatusInfo)
 
@@ -113,6 +116,52 @@ class IssuanceSessionsService {
     }
 
     this.validateSignerOptions(cred)
+  }
+
+  /**
+   * `proofType` applies to VCDM 2.0 `ldp_vc` credentials only. Each of their proofs needs an Ed25519 issuer key, and the
+   * legacy suites a matching verification method (`Ed25519Signature2020` only `Ed25519VerificationKey2020`,
+   * `Ed25519Signature2018` any other), so an offer that can't be signed is
+   * rejected here instead of failing with `server_error` when the wallet requests the credential.
+   */
+  private async validateLdpProofType(cred: any, version: string | undefined, agentReq: Req) {
+    const isVcdm2LdpVc = cred.format === CredentialFormat.LdpVc && version === 'v2.0'
+    if (cred.proofType !== undefined) {
+      if (!(VCDM2_LDP_PROOF_TYPES as readonly unknown[]).includes(cred.proofType)) {
+        throw new BadRequestError(
+          `For ${cred.credentialSupportedId} : proofType must be one of ${VCDM2_LDP_PROOF_TYPES.join(', ')}`,
+        )
+      }
+      if (!isVcdm2LdpVc) {
+        throw new BadRequestError(
+          `For ${cred.credentialSupportedId} : proofType is only supported for ldp_vc credentials with version 'v2.0'`,
+        )
+      }
+    }
+    if (!isVcdm2LdpVc || cred.signerOptions?.method !== SignerMethod.Did || !cred.signerOptions.did) return
+
+    const proofType = cred.proofType ?? DEFAULT_VCDM2_LDP_PROOF_TYPE
+    // The credential mapper signs with the first verification method of the issuer DID
+    const didDocument = await agentReq.agent.dids.resolveDidDocument(cred.signerOptions.did)
+    const verificationMethod = didDocument.verificationMethod?.[0]
+    if (!verificationMethod) return
+
+    const jwk = getPublicJwkFromVerificationMethod(verificationMethod).toJson() as { kty?: string; crv?: string }
+    if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519') {
+      throw new BadRequestError(
+        `For ${cred.credentialSupportedId} : a VCDM 2.0 ldp_vc credential (${proofType}) needs an Ed25519 issuer key, but ${cred.signerOptions.did} uses a ${jwk.kty}${jwk.crv ? ` ${jwk.crv}` : ''} key`,
+      )
+    }
+    if (proofType === 'Ed25519Signature2020' && verificationMethod.type !== 'Ed25519VerificationKey2020') {
+      throw new BadRequestError(
+        `For ${cred.credentialSupportedId} : Ed25519Signature2020 needs an Ed25519VerificationKey2020 verification method, but ${verificationMethod.id} is a ${verificationMethod.type}. Use Ed25519Signature2018 or eddsa-jcs-2022, or a DID created with verificationMethodType Ed25519VerificationKey2020`,
+      )
+    }
+    if (proofType === 'Ed25519Signature2018' && verificationMethod.type === 'Ed25519VerificationKey2020') {
+      throw new BadRequestError(
+        `For ${cred.credentialSupportedId} : Ed25519Signature2018 can't be verified with the Ed25519VerificationKey2020 verification method ${verificationMethod.id}. Use Ed25519Signature2020 or eddsa-jcs-2022 with this DID`,
+      )
+    }
   }
 
   private validateSignerOptions(cred: any) {

@@ -3,7 +3,7 @@ import type { AgentContext, JsonObject } from '@credo-ts/core'
 import { CredoError, GenericRecord, asArray } from '@credo-ts/core'
 import { OpenId4VciHolderService } from '@credo-ts/openid4vc'
 
-import { LDP_VC_V2_RECORD_TAG, isVcdm2JsonLdCredential } from './ldpV2Record'
+import { LDP_VC_V2_RECORD_TAG, hasDataIntegrityProof, isVcdm2JsonLdCredential } from './ldpV2Record'
 import { getExpandedTypes } from './v2Presentation'
 import { verifyV2Credential } from './verifyV2Credential'
 
@@ -55,7 +55,11 @@ export function installOpenId4VciV2LdpHolder(): void {
 
   prototype.handleCredentialResponse = async function (this: unknown, agentContext, credentialResponse, options) {
     const credentials = getResponseCredentials(credentialResponse)
-    if (options.format !== 'ldp_vc' || credentials.length === 0 || !credentials.every(isVcdm2JsonLdCredential)) {
+    if (
+      options.format !== 'ldp_vc' ||
+      credentials.length === 0 ||
+      !credentials.every((credential) => isVcdm2JsonLdCredential(credential) && !hasDataIntegrityProof(credential))
+    ) {
       return original.call(this, agentContext, credentialResponse, options)
     }
 

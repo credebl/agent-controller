@@ -12,9 +12,9 @@ export function isVcdm2JsonLdCredential(credential: unknown): boolean {
 }
 
 /**
- * Whether every proof of a JSON-LD document is a W3C Data Integrity `DataIntegrityProof` (with a cryptosuite such as
- * `eddsa-jcs-2022`). Credo verifies those natively; the VCDM 2.0 helpers in this folder only handle the legacy
- * Ed25519 signature suites.
+ * Whether every proof of a JSON-LD credential or presentation is a W3C Data Integrity proof (`DataIntegrityProof`,
+ * e.g. `eddsa-jcs-2022`). Credo signs, stores, presents and verifies those natively (with the patches in
+ * `patches/@credo-ts+*`), so the VCDM 2.0 wrappers in this repo only handle the legacy Ed25519 signature suites.
  */
 export function hasDataIntegrityProof(document: unknown): boolean {
   if (!document || typeof document !== 'object') return false

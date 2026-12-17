@@ -28,6 +28,9 @@ jest.mock('@credo-ts/core', () => {
   class W3cCredentialRecord {
     public constructor(public firstCredential: { credentialSubjectIds: string[] }) {}
   }
+  class W3cV2CredentialRecord {
+    public constructor(public firstCredential: { resolvedCredential: { credentialSubjectIds: string[] } }) {}
+  }
   class GenericRecord {
     public constructor(
       public content: any,
@@ -39,6 +42,7 @@ jest.mock('@credo-ts/core', () => {
   }
   return {
     W3cCredentialRecord,
+    W3cV2CredentialRecord,
     GenericRecord,
     asArray: (value: unknown) => (value === undefined ? [] : Array.isArray(value) ? value : [value]),
     tryParseDid: (didUrl: string) => (didUrl.startsWith('did:') ? parseDid(didUrl) : undefined),
@@ -732,6 +736,23 @@ describe('assertW3cCredentialsBoundToHolderDid', () => {
     expect(() => assertW3cCredentialsBoundToHolderDid([w3cRecord()], HOLDER_KEY)).toThrow(
       /subject \(none\) is not the holder DID/,
     )
+  })
+
+  describe('VCDM 2.0 records stored by Credo (vc+jwt and di_vc)', () => {
+    const { W3cV2CredentialRecord } = jest.requireMock('@credo-ts/core')
+    const v2 = (subjectIds: string[]) =>
+      new W3cV2CredentialRecord({ resolvedCredential: { credentialSubjectIds: subjectIds } })
+
+    it('accepts a credential whose subject is the holder DID', () => {
+      expect(() => assertW3cCredentialsBoundToHolderDid([v2([HOLDER_KEY])], HOLDER_KEY)).not.toThrow()
+    })
+
+    it('rejects a credential for another subject, or without a subject', () => {
+      expect(() => assertW3cCredentialsBoundToHolderDid([v2(['did:key:z6MkOther'])], HOLDER_KEY)).toThrow(
+        HolderBindingMismatchError,
+      )
+      expect(() => assertW3cCredentialsBoundToHolderDid([v2([])], HOLDER_KEY)).toThrow(HolderBindingMismatchError)
+    })
   })
 
   describe('VCDM 2.0 ldp_vc generic records', () => {
