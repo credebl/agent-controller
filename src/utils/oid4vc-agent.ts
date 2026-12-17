@@ -28,6 +28,8 @@ import { container } from 'tsyringe'
 
 import { getStoredX509Chain } from '../controllers/x509/didX509.utils'
 import { SignerMethod } from '../enums/enum'
+import { DEFAULT_VCDM2_LDP_PROOF_TYPE, isLegacyV2ProofType } from '../vc-jsonld/constants'
+import { installOpenId4VciV2LdpSigning } from '../vc-jsonld/oid4vciV2Signing'
 import { installOpenId4VpV2Ldp } from '../vc-jsonld/oid4vpV2'
 
 import { validateAuthConfig } from './auth'
@@ -448,6 +450,7 @@ async function getDidX509Certificates(agentContext: AgentContext, did: string): 
     )
 }
 
+installOpenId4VciV2LdpSigning()
 installOpenId4VpV2Ldp()
 
 async function handleW3cCredentialFormat(
@@ -472,7 +475,22 @@ async function handleW3cCredentialFormat(
   const isV2 = contextArray.includes(CREDENTIALS_CONTEXT_V2_URL) || !!payload?.validFrom || !!payload?.validUntil
 
   if (isV2) {
-    // VCDM 2.0 is secured as a vc+jwt, or with a Data Integrity proof for ldp_vc
+    const isLdpVc = credentialConfiguration.format === OpenId4VciCredentialFormatProfile.LdpVc
+    const proofType = credential.proofType ?? DEFAULT_VCDM2_LDP_PROOF_TYPE
+    if (isLdpVc && isLegacyV2ProofType(proofType)) {
+      // Linked data signature asked for by the offer: signed by installOpenId4VciV2LdpSigning
+      return {
+        format: ClaimFormat.LdpVc,
+        credentials: holderBinding.keys.map((binding: any) => ({
+          verificationMethod: issuerDidVerificationMethod,
+          credential: buildW3cCredential(binding, payload, credential, contextArray, true),
+          proofType,
+        })),
+        type: 'credentials',
+      }
+    }
+
+    // VCDM 2.0 is otherwise secured as a vc+jwt, or with a Data Integrity proof (eddsa-jcs-2022) for ldp_vc
     const v2Format =
       credentialConfiguration.format === OpenId4VciCredentialFormatProfile.LdpVc
         ? ClaimFormat.DiVc

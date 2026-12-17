@@ -1960,6 +1960,15 @@
 						],
 						"type": "object"
 					},
+					"proofType": {
+						"type": "string",
+						"enum": [
+							"eddsa-jcs-2022",
+							"Ed25519Signature2018",
+							"Ed25519Signature2020"
+						],
+						"description": "Proof of a VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` credential: a W3C Data Integrity proof with the\n`eddsa-jcs-2022` cryptosuite (default), or a linked data signature `Ed25519Signature2018` or\n`Ed25519Signature2020`. All need an Ed25519 issuer key; `Ed25519Signature2020` also needs an\n`Ed25519VerificationKey2020` verification method (such as a `did:web` created with that type), which\n`Ed25519Signature2018` can't use.\nNot allowed for other formats or VCDM 1.1."
+					},
 					"statusListDetails": {
 						"properties": {
 							"listSize": {
@@ -2112,6 +2121,15 @@
 						],
 						"type": "object"
 					},
+					"proofType": {
+						"type": "string",
+						"enum": [
+							"eddsa-jcs-2022",
+							"Ed25519Signature2018",
+							"Ed25519Signature2020"
+						],
+						"description": "Proof of a VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` credential: a W3C Data Integrity proof with the\n`eddsa-jcs-2022` cryptosuite (default), or a linked data signature `Ed25519Signature2018` or\n`Ed25519Signature2020`. All need an Ed25519 issuer key; `Ed25519Signature2020` also needs an\n`Ed25519VerificationKey2020` verification method (such as a `did:web` created with that type), which\n`Ed25519Signature2018` can't use.\nNot allowed for other formats or VCDM 1.1."
+					},
 					"statusListDetails": {
 						"properties": {
 							"listSize": {
@@ -2209,6 +2227,15 @@
 							"method"
 						],
 						"type": "object"
+					},
+					"proofType": {
+						"type": "string",
+						"enum": [
+							"eddsa-jcs-2022",
+							"Ed25519Signature2018",
+							"Ed25519Signature2020"
+						],
+						"description": "Proof of a VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` credential: a W3C Data Integrity proof with the\n`eddsa-jcs-2022` cryptosuite (default), or a linked data signature `Ed25519Signature2018` or\n`Ed25519Signature2020`. All need an Ed25519 issuer key; `Ed25519Signature2020` also needs an\n`Ed25519VerificationKey2020` verification method (such as a `did:web` created with that type), which\n`Ed25519Signature2018` can't use.\nNot allowed for other formats or VCDM 1.1."
 					},
 					"statusListDetails": {
 						"properties": {

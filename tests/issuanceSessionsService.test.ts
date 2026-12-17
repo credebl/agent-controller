@@ -7,6 +7,11 @@ import {
   revokeCredentialInStatusList,
 } from '../src/utils/statusListService'
 
+// The service checks that a VCDM 2.0 ldp_vc issuer key is Ed25519; the test issuer DID has one
+jest.mock('@credo-ts/core', () => ({
+  getPublicJwkFromVerificationMethod: jest.fn(() => ({ toJson: () => ({ kty: 'OKP', crv: 'Ed25519' }) })),
+}))
+
 jest.mock('@credo-ts/openid4vc', () => ({
   OpenId4VcIssuanceSessionRepository: class OpenId4VcIssuanceSessionRepository {},
 }))
@@ -48,6 +53,11 @@ function makeRequest() {
   return {
     agent: {
       context: { contextCorrelationId: 'test' },
+      dids: {
+        resolveDidDocument: jest.fn(async () => ({
+          verificationMethod: [{ id: `${ISSUER_DID}#key-1`, type: 'Ed25519VerificationKey2018' }],
+        })),
+      },
       modules: {
         openid4vc: {
           issuer: {
