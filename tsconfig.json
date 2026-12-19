@@ -12,7 +12,7 @@
     "lib": ["ES2021.Promise"],
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
-    "types": ["jest", "node"],
+    "types": ["bun-types", "node"],
     "typeRoots": [
       "@types",
       "./node_modules/@types",

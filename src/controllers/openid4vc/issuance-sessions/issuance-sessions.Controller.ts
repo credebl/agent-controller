@@ -1,14 +1,16 @@
+import type { OpenId4VcIssuanceSessionsCreateOffer } from '../types/issuer.types'
+import type { Request as Req } from 'express'
+
 import { OpenId4VcIssuanceSessionState } from '@credo-ts/openid4vc'
 import { Body, Controller, Delete, Get, Path, Post, Put, Query, Request, Route, Tags, Security } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
 import { SCOPES } from '../../../enums'
 import ErrorHandlingService from '../../../errorHandlingService'
 import { PurgeRecordType } from '../../../purge/PurgeTypes'
 import { SchedulePurge } from '../../../purge/decorators/SchedulePurge'
-// import { AgentWithRootOrTenant } from '../../types/agent'
-import { OpenId4VcIssuanceSessionsCreateOffer } from '../types/issuer.types'
+
+// import type { AgentWithRootOrTenant } from '../../types/agent'
 
 import { issuanceSessionService } from './issuance-sessions.service'
 

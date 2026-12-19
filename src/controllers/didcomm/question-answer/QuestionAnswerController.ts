@@ -1,14 +1,14 @@
+import type { RecordId } from '../../examples'
 import type { ValidResponse } from '@credo-ts/question-answer'
+import type { Request as Req } from 'express'
 
 import { QuestionAnswerRecord, QuestionAnswerRole, QuestionAnswerState } from '@credo-ts/question-answer'
 import { Body, Controller, Get, Path, Post, Route, Tags, Query, Security, Example, Request } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
 import { SCOPES } from '../../../enums'
 import ErrorHandlingService from '../../../errorHandlingService'
 import { NotFoundError } from '../../../errors'
-import { RecordId } from '../../examples'
 
 @Tags('DIDComm - Question Answer')
 @Route('/didcomm/question-answer')

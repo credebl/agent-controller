@@ -1,9 +1,4 @@
-import { Body, Controller, Get, Post, Query, Route, Security, Tags, Request, Delete } from '@tsoa/runtime'
-import { Request as Req } from 'express'
-import { injectable } from 'tsyringe'
-
-import { SCOPES } from '../../../enums/enum'
-import {
+import type {
   AcceptProofRequest,
   AuthorizeRequestCredentialOffer,
   DeleteCredentialBody,
@@ -11,6 +6,12 @@ import {
   ResolveCredentialOfferBody,
   ResolveProofRequest,
 } from '../types/holder.types'
+import type { Request as Req } from 'express'
+
+import { Body, Controller, Get, Post, Query, Route, Security, Tags, Request, Delete } from '@tsoa/runtime'
+import { injectable } from 'tsyringe'
+
+import { SCOPES } from '../../../enums/enum'
 
 import { holderService } from './holder.service'
 

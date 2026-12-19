@@ -64,7 +64,7 @@ export default [
     },
   },
   {
-    files: ['jest.config.ts', 'eslint.config.js'],
+    files: ['eslint.config.js'],
     languageOptions: {
       parserOptions: {
         sourceType: 'commonjs',

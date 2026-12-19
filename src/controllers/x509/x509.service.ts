@@ -1,4 +1,5 @@
 import type { BasicX509CreateCertificateConfig, X509ImportCertificateOptionsDto } from '../types'
+import type { X509CreateCertificateOptionsDto } from './x509.types'
 import type { CredoError } from '@credo-ts/core'
 import type { Request as Req } from 'express'
 
@@ -30,7 +31,6 @@ import { selectKmsBackendForCreate, selectKmsBackendForJwk } from '../../utils/k
 
 import { pemToRawPrivateKey } from './crypto-util'
 import { normalizeDistinguishedName } from './distinguishedName'
-import { type X509CreateCertificateOptionsDto } from './x509.types'
 
 class x509Service {
   public async createSelfSignedDCS(createX509Options: BasicX509CreateCertificateConfig, agentReq: Req) {

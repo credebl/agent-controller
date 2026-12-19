@@ -1,6 +1,9 @@
 import type { OutOfBandInvitationProps, OutOfBandRecordWithInvitationProps } from '../../examples'
+import type { RecordId } from '../../examples'
 import type { RecipientKeyOption, CreateInvitationOptions, AgentMessageType } from '../../types'
+import type { AcceptInvitationConfig, ReceiveInvitationByUrlProps, ReceiveInvitationProps } from '../../types'
 import type { PeerDidNumAlgo2CreateOptions } from '@credo-ts/core'
+import type { Request as Req } from 'express'
 
 import { createPeerDidDocumentFromServices, JsonTransformer, PeerDidNumAlgo } from '@credo-ts/core'
 import {
@@ -23,14 +26,12 @@ import {
   Security,
   Request,
 } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
 import { SCOPES } from '../../../enums'
 import ErrorHandlingService from '../../../errorHandlingService'
 import { InternalServerError, NotFoundError } from '../../../errors'
-import { ConnectionRecordExample, outOfBandInvitationExample, outOfBandRecordExample, RecordId } from '../../examples'
-import { AcceptInvitationConfig, ReceiveInvitationByUrlProps, ReceiveInvitationProps } from '../../types'
+import { ConnectionRecordExample, outOfBandInvitationExample, outOfBandRecordExample } from '../../examples'
 
 @Tags('DIDComm - Out Of Band')
 @Security('jwt', [SCOPES.TENANT_AGENT, SCOPES.DEDICATED_AGENT])

@@ -1,10 +1,16 @@
 import type { RestAgentModules } from '../../../cliAgent'
 import type { SchemaId } from '../../examples'
+import type { CredentialDefinitionId } from '../../examples'
+import type {
+  CredentialDefinitionStates,
+  GetCredentialDefinitionReturn,
+  RegisterCredentialDefinitionReturn,
+} from '../../types'
+import type { Request as Req } from 'express'
 
 import { getUnqualifiedCredentialDefinitionId, parseIndyCredentialDefinitionId } from '@credo-ts/anoncreds'
 import { Agent } from '@credo-ts/core'
 import { Body, Controller, Example, Get, Path, Post, Route, Tags, Security, Response, Request } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
 import { CredentialEnum, EndorserMode, SchemaError, SCOPES } from '../../../enums'
@@ -12,12 +18,7 @@ import ErrorHandlingService from '../../../errorHandlingService'
 import { ENDORSER_DID_NOT_PRESENT } from '../../../errorMessages'
 import { BadRequestError, InternalServerError, NotFoundError } from '../../../errors/errors'
 import { assertAnonCredsIdentifiersServed } from '../../../utils/indyLedgerGuard'
-import { CredentialDefinitionExample, CredentialDefinitionId } from '../../examples'
-import {
-  CredentialDefinitionStates,
-  GetCredentialDefinitionReturn,
-  RegisterCredentialDefinitionReturn,
-} from '../../types'
+import { CredentialDefinitionExample } from '../../examples'
 
 @Tags('Anoncreds - Credential Definitions')
 @Route('/anoncreds/credential-definitions')

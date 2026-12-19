@@ -1,4 +1,14 @@
+import type { AgentType } from '../../types'
+import type { Did } from '../examples'
 import type { DidResolutionResultProps } from '../types'
+import type {
+  DidCreate,
+  DidWebImportOptions,
+  DidWebImportResponse,
+  KeyImportSessionRequest,
+  KeyImportSessionResponse,
+} from '../types'
+import type { DidX509ImportOptionsDto } from '../x509/x509.types'
 import type { PolygonDidCreateOptions } from '@ayanworks/credo-polygon-w3c-module'
 import type {
   DidDocument,
@@ -7,6 +17,7 @@ import type {
   PeerDidNumAlgo2CreateOptions,
   VerificationMethod,
 } from '@credo-ts/core'
+import type { Request as Req } from 'express'
 
 import { transformPrivateKeyToPrivateJwk, transformSeedToPrivateJwk } from '@credo-ts/askar'
 import {
@@ -45,7 +56,6 @@ import {
   Response,
 } from '@tsoa/runtime'
 import axios from 'axios'
-import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 import { container } from 'tsyringe'
 
@@ -53,7 +63,6 @@ import { RestMultiTenantAgentModules } from '../../cliAgent'
 import { DidMethod, KeyAlgorithmCurve, Network, Role, SCOPES } from '../../enums'
 import ErrorHandlingService from '../../errorHandlingService'
 import { BadRequestError, InternalServerError, NotFoundError } from '../../errors'
-import { AgentType } from '../../types'
 import { keyAlgorithmToCurve, p521, verkey } from '../../utils/constant'
 import { getTypeFromCurve } from '../../utils/helpers'
 import { assertIndyDidRegistrar } from '../../utils/indyLedgerGuard'
@@ -80,18 +89,10 @@ import {
   openBaoBackendForJwk,
   openBaoKeyIdForPrivateJwk,
 } from '../../utils/kms/openBao'
-import { CreateDidResponse, Did, DidRecordExample } from '../examples'
-import {
-  DidCreate,
-  DidWebImportOptions,
-  DidWebImportResponse,
-  KeyImportSessionRequest,
-  KeyImportSessionResponse,
-  supportedKeyTypesDID,
-} from '../types'
+import { CreateDidResponse, DidRecordExample } from '../examples'
+import { supportedKeyTypesDID } from '../types'
 import { didX509Service } from '../x509/didX509.service'
 import { parsePrivateKey, parsePrivateKeyJwk, privateKeyToJwk } from '../x509/didX509.utils'
-import { DidX509ImportOptionsDto } from '../x509/x509.types'
 
 import { assertValidDidWebDomain, encodeDidWebDomain } from './didWebDomain'
 import {

@@ -1,26 +1,6 @@
-import type { PeerDidNumAlgo2CreateOptions } from '@credo-ts/core'
-
-import { W3cCredentialService, createPeerDidDocumentFromServices, parseDid, PeerDidNumAlgo } from '@credo-ts/core'
-import {
-  DidCommCredentialExchangeRecordProps,
-  CredentialProtocolVersionType,
-  DidCommCredentialState,
-  DidCommCredentialRole,
-  DidCommRouting,
-} from '@credo-ts/didcomm'
-import { Body, Controller, Get, Path, Post, Route, Tags, Example, Query, Security, Request } from '@tsoa/runtime'
-import { Request as Req } from 'express'
-import { injectable } from 'tsyringe'
-
-import { SCOPES } from '../../../enums'
-import ErrorHandlingService from '../../../errorHandlingService'
-import { ForbiddenError } from '../../../errors/errors'
-import { PurgeRecordType } from '../../../purge/PurgeTypes'
-import { SchedulePurge } from '../../../purge/decorators/SchedulePurge'
-import { AgentType } from '../../../types'
-import { checkAndCreateBitstringStatusList, revokeBitstringInStatusList } from '../../../utils/statusListService'
-import { CredentialExchangeRecordExample, RecordId } from '../../examples'
-import {
+import type { AgentType } from '../../../types'
+import type { RecordId } from '../../examples'
+import type {
   AcceptCredentialRequestOptions,
   ProposeCredentialOptions,
   AcceptCredentialProposalOptions,
@@ -31,6 +11,27 @@ import {
   RevokeBitstringCredentialOptions,
   ThreadId,
 } from '../../types'
+import type { PeerDidNumAlgo2CreateOptions } from '@credo-ts/core'
+import type { Request as Req } from 'express'
+
+import { W3cCredentialService, createPeerDidDocumentFromServices, parseDid, PeerDidNumAlgo } from '@credo-ts/core'
+import {
+  DidCommCredentialExchangeRecordProps,
+  CredentialProtocolVersionType,
+  DidCommCredentialState,
+  DidCommCredentialRole,
+  DidCommRouting,
+} from '@credo-ts/didcomm'
+import { Body, Controller, Get, Path, Post, Route, Tags, Example, Query, Security, Request } from '@tsoa/runtime'
+import { injectable } from 'tsyringe'
+
+import { SCOPES } from '../../../enums'
+import ErrorHandlingService from '../../../errorHandlingService'
+import { ForbiddenError } from '../../../errors/errors'
+import { PurgeRecordType } from '../../../purge/PurgeTypes'
+import { SchedulePurge } from '../../../purge/decorators/SchedulePurge'
+import { checkAndCreateBitstringStatusList, revokeBitstringInStatusList } from '../../../utils/statusListService'
+import { CredentialExchangeRecordExample } from '../../examples'
 import { OutOfBandController } from '../outofband/OutOfBandController'
 
 const BITSTRING_STATUS_LIST_ENTRY_TYPE = 'BitstringStatusListEntry'

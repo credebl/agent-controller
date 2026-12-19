@@ -1,9 +1,9 @@
 /**
  * Phase 0 spike / smoke test for VCDM 2.0 (`ldp_vc`) JSON-LD signing and verification.
  *
- * Credo 0.6.2 is ESM-only (`.mjs`, no `require` condition) and the repository's Jest
- * setup runs with ts-jest in CJS mode, which cannot load Credo. This smoke test is
- * therefore executed directly with Node 22's native `require(esm)` support via ts-node:
+ * Credo 0.6.2 is ESM-only (`.mjs`, no `require` condition) and `bun test` preloads the
+ * module graph with Bun's resolver, which cannot load it the same way. This smoke test is
+ * therefore executed directly with Node's native `require(esm)` support via ts-node:
  *
  *   bun run test:vc-jsonld
  *

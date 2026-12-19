@@ -1,8 +1,9 @@
+import type { OpenId4VcSiopCreateVerifierOptions, OpenId4VcUpdateVerifierRecordOptions } from '../types/verifier.types'
+import type { Request as Req } from 'express'
+
 import { Body, Delete, Get, Path, Post, Put, Query, Route, Request, Security, Tags } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 
 import { SCOPES } from '../../../enums'
-import { OpenId4VcSiopCreateVerifierOptions, OpenId4VcUpdateVerifierRecordOptions } from '../types/verifier.types'
 import { VerifierService } from '../verifiers/verifier.service'
 
 @Tags('oid4vc verifiers')
