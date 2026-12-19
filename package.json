@@ -21,10 +21,10 @@
     "afj-rest": "bin/afj-rest.js"
   },
   "scripts": {
-    "check-types": "tsc --noEmit -p tsconfig.build.json",
-    "prettier": "prettier '**/*.+(js|json|ts|md|yml|yaml)'",
-    "format": "bun run prettier --write",
-    "check-format": "bun run prettier --list-different",
+    "check-types": "bun check --no-script -p tsconfig.build.json",
+    "prettier": "bun fmt --check '**/*.+(js|json|ts|md|yml|yaml)'",
+    "format": "bun fmt '**/*.+(js|json|ts|md|yml|yaml)'",
+    "check-format": "bun fmt --check '**/*.+(js|json|ts|md|yml|yaml)'",
     "tsoa": "tsoa spec-and-routes",
     "dev": "tsoa spec-and-routes && tsnd --respawn samples/sampleWithApp.ts",
     "build": "bun run clean && bun run compile",
@@ -40,7 +40,7 @@
     "test:integration": "OPENBAO_INTEGRATION=1 jest --config jest.integration.config.ts --runInBand",
     "test:no-indy": "bun run build && NO_INDY_LEDGER_INTEGRATION=1 jest --config jest.integration.config.ts --runInBand e2e/no-indy-ledger",
     "postinstall": "patch-package",
-    "lint": "eslint --config eslint.config.mjs .",
+    "lint": "bun lint --no-script",
     "changeset": "changeset",
     "version-packages": "changeset version",
     "validate": "bun run lint && bun run check-types && bun run check-format"
@@ -155,5 +155,5 @@
     "@openwallet-foundation/askar-nodejs",
     "koffi"
   ],
-  "packageManager": "bun@1.4.5"
+  "packageManager": "bun@1.5.0"
 }
