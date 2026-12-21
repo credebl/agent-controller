@@ -1,5 +1,5 @@
 // eslint-disable-next-line import/order
-import { otelSDK } from './tracer'
+import { otelSDK, registerMemoryMetrics } from './tracer'
 import 'reflect-metadata'
 import type { RestAgentModules, RestMultiTenantAgentModules } from './cliAgent'
 import type { ApiError } from './errors'
@@ -43,6 +43,7 @@ export const setupServer = async (
 ) => {
   if (process.env.OTEL_ENABLED === 'true') {
     await otelSDK.start()
+    registerMemoryMetrics()
     agent.config.logger.info('OpenTelemetry SDK started')
   } else {
     agent.config.logger.info('OpenTelemetry SDK disabled (set OTEL_ENABLED=true to enable)')
