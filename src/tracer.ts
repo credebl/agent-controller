@@ -18,7 +18,7 @@ import type { Logger } from '@opentelemetry/api-logs'
 import { LoggerProvider, BatchLogRecordProcessor } from '@opentelemetry/sdk-logs'
 import { DiagConsoleLogger, DiagLogLevel, diag } from '@opentelemetry/api'
 import dotenv from 'dotenv'
-import { buildOtlpMetricReaders, registerMemoryMetrics } from './memoryMetrics'
+import { buildOtlpMetricReaders, normalizeOtlpEndpoint, registerMemoryMetrics } from './memoryMetrics'
 dotenv.config()
 diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.INFO)
 
@@ -31,14 +31,14 @@ const resource = new resourceFromAttributes({
 const otelEnabled = process.env.OTEL_ENABLED === 'true'
 
 const traceExporter = new OTLPTraceExporter({
-  url: process.env.OTEL_TRACES_OTLP_ENDPOINT,
+  url: normalizeOtlpEndpoint(process.env.OTEL_TRACES_OTLP_ENDPOINT),
   headers: {
     Authorization: `Api-Key ${process.env.OTEL_HEADERS_KEY}`,
   },
 })
 
 const logExporter = new OTLPLogExporter({
-  url: process.env.OTEL_LOGS_OTLP_ENDPOINT,
+  url: normalizeOtlpEndpoint(process.env.OTEL_LOGS_OTLP_ENDPOINT),
   headers: {
     Authorization: `Api-Key ${process.env.OTEL_HEADERS_KEY}`,
   },

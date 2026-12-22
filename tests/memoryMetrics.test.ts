@@ -5,6 +5,7 @@ import {
   buildOtlpMetricReaders,
   DEFAULT_METRICS_EXPORT_INTERVAL_MS,
   MEMORY_METRIC_NAMES,
+  normalizeOtlpEndpoint,
   parseMetricsExportIntervalMs,
   registerMemoryMetrics,
 } from '../src/memoryMetrics'
@@ -129,6 +130,23 @@ describe('memoryMetrics', () => {
 
     expect(buildMetricHeaders(undefined)).toBeUndefined()
     expect(buildMetricHeaders('')).toBeUndefined()
+    expect(buildMetricHeaders('   ')).toBeUndefined()
     expect(buildMetricHeaders('abc123')).toEqual({ Authorization: 'Api-Key abc123' })
+
+    expect(normalizeOtlpEndpoint(undefined)).toBeUndefined()
+    expect(normalizeOtlpEndpoint('')).toBeUndefined()
+    expect(normalizeOtlpEndpoint('   ')).toBeUndefined()
+    expect(normalizeOtlpEndpoint(' https://otel.example/v1/metrics ')).toBe('https://otel.example/v1/metrics')
+  })
+
+  test('ignores blank OTLP endpoint strings without throwing', async () => {
+    const readers = buildOtlpMetricReaders({
+      OTEL_ENABLED: 'true',
+      OTEL_METRICS_OTLP_ENDPOINT: '   ',
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: '',
+    })
+
+    expect(readers).toHaveLength(1)
+    await Promise.all(readers.map((reader) => reader.shutdown()))
   })
 })

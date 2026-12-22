@@ -40,12 +40,18 @@ export function parseMetricsExportIntervalMs(rawValue: string | undefined): numb
   return parsed
 }
 
+export function normalizeOtlpEndpoint(rawValue: string | undefined): string | undefined {
+  const trimmed = rawValue?.trim()
+  return trimmed ? trimmed : undefined
+}
+
 export function buildMetricHeaders(apiKey: string | undefined): Record<string, string> | undefined {
-  if (!apiKey) {
+  const trimmed = apiKey?.trim()
+  if (!trimmed) {
     return undefined
   }
   return {
-    Authorization: `Api-Key ${apiKey}`,
+    Authorization: `Api-Key ${trimmed}`,
   }
 }
 
@@ -56,7 +62,9 @@ export function buildOtlpMetricReaders(
     return []
   }
 
-  const url = env.OTEL_METRICS_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT
+  const url =
+    normalizeOtlpEndpoint(env.OTEL_METRICS_OTLP_ENDPOINT) ??
+    normalizeOtlpEndpoint(env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT)
   const headers = buildMetricHeaders(env.OTEL_HEADERS_KEY)
   const exportIntervalMillis = parseMetricsExportIntervalMs(
     env.OTEL_METRICS_EXPORT_INTERVAL_MS ?? env.OTEL_METRIC_EXPORT_INTERVAL,
