@@ -14,7 +14,7 @@ import {
   revokeBitstringInStatusList,
   revokeCredentialInStatusList,
 } from '../../../utils/statusListService'
-import { transformPayloadForVersion } from '../../../utils/vcContext'
+import { CREDENTIALS_CONTEXT_V2_URL, transformPayloadForVersion } from '../../../utils/vcContext'
 import { DEFAULT_VCDM2_LDP_PROOF_TYPE, VCDM2_LDP_PROOF_TYPES } from '../../../vc-jsonld/constants'
 
 class IssuanceSessionsService {
@@ -124,8 +124,19 @@ class IssuanceSessionsService {
    * `Ed25519Signature2018` any other), so an offer that can't be signed is
    * rejected here instead of failing with `server_error` when the wallet requests the credential.
    */
+  /**
+   * Whether the credential is issued as VCDM 2.0: the offer asks for version 'v2.0', or the payload already is one (the
+   * same test the credential mapper uses to sign it), e.g. a platform template with vcVersion v2.
+   */
+  private isVcdm2Credential(payload: Record<string, unknown> | undefined, version: string | undefined): boolean {
+    if (version === 'v2.0') return true
+    const context = payload?.['@context']
+    const contexts: unknown[] = Array.isArray(context) ? context : [context]
+    return contexts.includes(CREDENTIALS_CONTEXT_V2_URL) || Boolean(payload?.validFrom || payload?.validUntil)
+  }
+
   private async validateLdpProofType(cred: any, version: string | undefined, agentReq: Req) {
-    const isVcdm2LdpVc = cred.format === CredentialFormat.LdpVc && version === 'v2.0'
+    const isVcdm2LdpVc = cred.format === CredentialFormat.LdpVc && this.isVcdm2Credential(cred.payload, version)
     if (cred.proofType !== undefined) {
       if (!(VCDM2_LDP_PROOF_TYPES as readonly unknown[]).includes(cred.proofType)) {
         throw new BadRequestError(
@@ -134,7 +145,7 @@ class IssuanceSessionsService {
       }
       if (!isVcdm2LdpVc) {
         throw new BadRequestError(
-          `For ${cred.credentialSupportedId} : proofType is only supported for ldp_vc credentials with version 'v2.0'`,
+          `For ${cred.credentialSupportedId} : proofType is only supported for VCDM 2.0 ldp_vc credentials (version 'v2.0' or a ${CREDENTIALS_CONTEXT_V2_URL} context)`,
         )
       }
     }

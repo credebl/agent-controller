@@ -111,7 +111,17 @@ describe('IssuanceSessionsService proofType for VCDM 2.0 ldp_vc', () => {
   it('rejects proofType on a VCDM 1.1 ldp_vc credential', async () => {
     const options = offer({ proofType: 'Ed25519Signature2018' }, null)
     options.credentials[0].payload['@context'] = ['https://www.w3.org/2018/credentials/v1']
-    await expect(create(options)).rejects.toThrow("only supported for ldp_vc credentials with version 'v2.0'")
+    await expect(create(options)).rejects.toThrow('only supported for VCDM 2.0 ldp_vc credentials')
+  })
+
+  it('accepts proofType on a VCDM 2.0 payload offered without version (template-driven v2)', async () => {
+    const created = await create(offer({ proofType: 'Ed25519Signature2018' }, null))
+    expect(created.issuanceMetadata.credentials[0].proofType).toBe('Ed25519Signature2018')
+  })
+
+  it('validates the issuer key of a VCDM 2.0 payload offered without version', async () => {
+    const options = offer({ signerOptions: { method: SignerMethod.Did, did: 'did:key:p256' } }, null)
+    await expect(create(options)).rejects.toThrow('needs an Ed25519 issuer key')
   })
 
   it('rejects proofType on a jwt_vc_json-ld credential', async () => {
@@ -120,7 +130,7 @@ describe('IssuanceSessionsService proofType for VCDM 2.0 ldp_vc', () => {
       credentialSupportedId: 'jwt-credential',
       format: CredentialFormat.JwtVcJsonLd,
     })
-    await expect(create(options)).rejects.toThrow("only supported for ldp_vc credentials with version 'v2.0'")
+    await expect(create(options)).rejects.toThrow('only supported for VCDM 2.0 ldp_vc credentials')
   })
 
   it('rejects Ed25519Signature2020 for an Ed25519VerificationKey2018 verification method', async () => {
