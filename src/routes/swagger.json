@@ -2461,7 +2461,8 @@
 			"RevokedIssuanceSessionEntry": {
 				"properties": {
 					"credentialSupportedId": {
-						"type": "string"
+						"type": "string",
+						"description": "Credential configuration recorded for this status list entry when the session was created. It labels the\nentry; the status list server confirms the update of the (listId, index) slot, not the credential."
 					},
 					"listId": {
 						"type": "string"
@@ -2479,7 +2480,6 @@
 					}
 				},
 				"required": [
-					"credentialSupportedId",
 					"listId",
 					"index",
 					"mechanism"
@@ -2532,7 +2532,9 @@
 							"$ref": "#/components/schemas/RevokeIssuanceSessionEntry"
 						},
 						"type": "array",
-						"description": "Credentials to revoke, selected by (listId, index). When omitted, every credential\nof the session is revoked. When present it must be a non-empty array, and every\nentry must belong to the session."
+						"description": "Credentials to revoke, selected by (listId, index). When omitted, every credential\nof the session is revoked. When present it must be a non-empty array, and every\nentry must belong to the session.",
+						"minItems": 1,
+						"maxItems": 100
 					}
 				},
 				"type": "object",

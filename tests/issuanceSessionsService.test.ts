@@ -284,6 +284,34 @@ describe('IssuanceSessionsService.revokeBySessionId', () => {
     expect(revokeStatusMock).not.toHaveBeenCalled()
   })
 
+  it('rejects a body that is not JSON instead of revoking the whole session', async () => {
+    repository.findById.mockResolvedValueOnce(sessionRecord())
+    const textRequest = {
+      ...request,
+      headers: { 'content-type': 'text/plain', 'content-length': '42' },
+      is: (type: string) => (type === 'application/json' ? false : null),
+    } as any
+
+    await expect(issuanceSessionService.revokeBySessionId(textRequest, 'session-1', undefined)).rejects.toMatchObject({
+      statusCode: 400,
+    })
+    expect(revokeBitstringMock).not.toHaveBeenCalled()
+    expect(revokeStatusMock).not.toHaveBeenCalled()
+  })
+
+  it('revokes the whole session for a JSON body without entries', async () => {
+    repository.findById.mockResolvedValueOnce(sessionRecord())
+    const jsonRequest = {
+      ...request,
+      headers: { 'content-type': 'application/json', 'content-length': '2' },
+      is: (type: string) => (type === 'application/json' ? 'application/json' : false),
+    } as any
+
+    const result = await issuanceSessionService.revokeBySessionId(jsonRequest, 'session-1', {})
+
+    expect(result.revoked.map((r) => r.index)).toEqual([1, 2, 3])
+  })
+
   it('revokes duplicated entries only once', async () => {
     repository.findById.mockResolvedValueOnce(sessionRecord())
 

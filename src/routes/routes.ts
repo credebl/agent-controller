@@ -970,7 +970,7 @@ const models: TsoaRoute.Models = {
     "RevokedIssuanceSessionEntry": {
         "dataType": "refObject",
         "properties": {
-            "credentialSupportedId": {"dataType":"string","required":true},
+            "credentialSupportedId": {"dataType":"string"},
             "listId": {"dataType":"string","required":true},
             "index": {"dataType":"double","required":true},
             "mechanism": {"dataType":"union","subSchemas":[{"dataType":"enum","enums":["bitstring"]},{"dataType":"enum","enums":["token"]}],"required":true},
@@ -999,7 +999,7 @@ const models: TsoaRoute.Models = {
     "RevokeIssuanceSessionOptions": {
         "dataType": "refObject",
         "properties": {
-            "entries": {"dataType":"array","array":{"dataType":"refObject","ref":"RevokeIssuanceSessionEntry"}},
+            "entries": {"dataType":"array","array":{"dataType":"refObject","ref":"RevokeIssuanceSessionEntry"},"validators":{"minItems":{"value":1},"maxItems":{"value":100}}},
         },
         "additionalProperties": false,
     },
