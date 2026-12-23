@@ -67,6 +67,8 @@ function statusListDetails() {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  // clearAllMocks keeps queued mockResolvedValueOnce values, which would leak into the next test.
+  repository.findById.mockReset()
   process.env.STATUS_LIST_SERVER_URL = 'https://status.example.com'
 })
 
@@ -280,6 +282,100 @@ describe('IssuanceSessionsService.revokeBySessionId', () => {
     await expect(issuanceSessionService.revokeBySessionId(request, 'session-1', body as any)).rejects.toMatchObject({
       statusCode: 400,
     })
+    expect(revokeBitstringMock).not.toHaveBeenCalled()
+    expect(revokeStatusMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects a body that is not JSON instead of revoking the whole session', async () => {
+    repository.findById.mockResolvedValueOnce(sessionRecord())
+    const textRequest = {
+      ...request,
+      headers: { 'content-type': 'text/plain', 'content-length': '42' },
+      is: (type: string) => (type === 'application/json' ? false : null),
+    } as any
+
+    await expect(issuanceSessionService.revokeBySessionId(textRequest, 'session-1', undefined)).rejects.toMatchObject({
+      statusCode: 400,
+    })
+    expect(revokeBitstringMock).not.toHaveBeenCalled()
+    expect(revokeStatusMock).not.toHaveBeenCalled()
+  })
+
+  it('revokes the whole session for a JSON body without entries', async () => {
+    repository.findById.mockResolvedValueOnce(sessionRecord())
+    const jsonRequest = {
+      ...request,
+      headers: { 'content-type': 'application/json', 'content-length': '2' },
+      is: (type: string) => (type === 'application/json' ? 'application/json' : false),
+    } as any
+
+    const result = await issuanceSessionService.revokeBySessionId(jsonRequest, 'session-1', {})
+
+    expect(result.revoked.map((r) => r.index)).toEqual([1, 2, 3])
+  })
+
+  describe('REVOKE_MAX_ENTRIES', () => {
+    const configured = process.env.REVOKE_MAX_ENTRIES
+    const select = (count: number) => ({
+      entries: Array.from({ length: count }, (_, index) => ({ listId: 'other-list', index })),
+    })
+    const tooMany = (max: number) => ({ statusCode: 400, message: `entries may select at most ${max} credentials` })
+
+    afterEach(() => {
+      if (configured === undefined) delete process.env.REVOKE_MAX_ENTRIES
+      else process.env.REVOKE_MAX_ENTRIES = configured
+    })
+
+    it('limits the entries to the configured number', async () => {
+      process.env.REVOKE_MAX_ENTRIES = '2'
+
+      await expect(issuanceSessionService.revokeBySessionId(request, 'session-1', select(3))).rejects.toMatchObject(
+        tooMany(2),
+      )
+      expect(revokeBitstringMock).not.toHaveBeenCalled()
+      expect(revokeStatusMock).not.toHaveBeenCalled()
+    })
+
+    it('accepts more than the default when configured', async () => {
+      process.env.REVOKE_MAX_ENTRIES = '150'
+      repository.findById.mockResolvedValueOnce(sessionRecord())
+
+      // Past the limit check: rejected only because the entries are not in the session.
+      await expect(issuanceSessionService.revokeBySessionId(request, 'session-1', select(150))).rejects.toMatchObject({
+        message: expect.stringContaining('Entries not found in issuance session'),
+      })
+    })
+
+    it.each(['', '0', '-1', '1.5', 'many'])('falls back to 100 when set to %j', async (value) => {
+      process.env.REVOKE_MAX_ENTRIES = value
+
+      await expect(issuanceSessionService.revokeBySessionId(request, 'session-1', select(101))).rejects.toMatchObject(
+        tooMany(100),
+      )
+    })
+  })
+
+  it.each([
+    ['an index stored as text', { listId: 'tok-list', index: '2' }],
+    ['a list id stored as a number', { listId: 7, index: 2 }],
+  ])('does not match %s and revokes nothing', async (_, stored) => {
+    repository.findById.mockResolvedValueOnce({
+      issuanceMetadata: {
+        StatusListInfo: [
+          { listId: 'bs-list', index: 1, issuerDid: ISSUER_DID, mechanism: 'bitstring' },
+          { ...stored, issuerDid: ISSUER_DID },
+        ],
+      },
+    })
+
+    await expect(
+      issuanceSessionService.revokeBySessionId(request, 'session-1', {
+        entries: [
+          { listId: 'bs-list', index: 1 },
+          { listId: String(stored.listId), index: 2 },
+        ],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 })
     expect(revokeBitstringMock).not.toHaveBeenCalled()
     expect(revokeStatusMock).not.toHaveBeenCalled()
   })

@@ -223,13 +223,19 @@ export interface RevokeIssuanceSessionOptions {
   /**
    * Credentials to revoke, selected by (listId, index). When omitted, every credential
    * of the session is revoked. When present it must be a non-empty array, and every
-   * entry must belong to the session.
+   * entry must belong to the session. The server limits how many entries one request may
+   * select (REVOKE_MAX_ENTRIES, 100 by default).
+   * @minItems 1
    */
   entries?: RevokeIssuanceSessionEntry[]
 }
 
 export interface RevokedIssuanceSessionEntry {
-  credentialSupportedId: string
+  /**
+   * Credential configuration recorded for this status list entry when the session was created. It labels the
+   * entry; the status list server confirms the update of the (listId, index) slot, not the credential.
+   */
+  credentialSupportedId?: string
   listId: string
   index: number
   mechanism: 'bitstring' | 'token'

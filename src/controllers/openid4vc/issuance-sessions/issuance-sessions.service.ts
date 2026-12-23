@@ -19,8 +19,16 @@ import {
 } from '../../../utils/statusListService'
 import { transformPayloadForVersion } from '../../../utils/vcContext'
 
-/** Most status list entries one revoke request may select. */
-export const MAX_REVOKE_ENTRIES = 100
+const DEFAULT_REVOKE_MAX_ENTRIES = 100
+
+/** Most status list entries one revoke request may select: REVOKE_MAX_ENTRIES, or 100 when it is not a positive integer. */
+const revokeMaxEntries = () => {
+  const configured = Number(process.env.REVOKE_MAX_ENTRIES)
+  return Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_REVOKE_MAX_ENTRIES
+}
+
+/** Keeps the types apart, so a stored index '5' does not match a requested 5. */
+const revokeEntryKey = ({ listId, index }: { listId: string; index: number }) => JSON.stringify([listId, index])
 
 class IssuanceSessionsService {
   public async createCredentialOffer(options: OpenId4VcIssuanceSessionsCreateOffer, agentReq: Req) {
@@ -301,6 +309,7 @@ class IssuanceSessionsService {
     sessionId: string,
     options?: RevokeIssuanceSessionOptions,
   ): Promise<RevokeIssuanceSessionResult> {
+    this.assertJsonBody(agentReq)
     const requestedEntries = this.validateRevokeEntries(options)
 
     const issuanceSessionRepository = agentReq.agent.dependencyManager.resolve(OpenId4VcIssuanceSessionRepository)
@@ -322,9 +331,8 @@ class IssuanceSessionsService {
     let toRevoke = statusInfo
     if (requestedEntries) {
       // Validate every requested entry before flipping anything.
-      const unknown = requestedEntries.filter(
-        (entry) => !statusInfo.some((info) => info.listId === entry.listId && info.index === entry.index),
-      )
+      const sessionKeys = new Set(statusInfo.map((info) => revokeEntryKey(info)))
+      const unknown = requestedEntries.filter((entry) => !sessionKeys.has(revokeEntryKey(entry)))
       if (unknown.length > 0) {
         throw new BadRequestError(
           `Entries not found in issuance session ${sessionId}: ${unknown
@@ -332,9 +340,8 @@ class IssuanceSessionsService {
             .join(', ')}`,
         )
       }
-      toRevoke = statusInfo.filter((info) =>
-        requestedEntries.some((entry) => entry.listId === info.listId && entry.index === info.index),
-      )
+      const requestedKeys = new Set(requestedEntries.map((entry) => revokeEntryKey(entry)))
+      toRevoke = statusInfo.filter((info) => requestedKeys.has(revokeEntryKey(info)))
     }
 
     const revoked: RevokeIssuanceSessionResult['revoked'] = []
@@ -374,11 +381,12 @@ class IssuanceSessionsService {
     if (!Array.isArray(entries) || entries.length === 0) {
       throw new BadRequestError('entries must be a non-empty array of { listId, index }')
     }
-    if (entries.length > MAX_REVOKE_ENTRIES) {
-      throw new BadRequestError(`entries may select at most ${MAX_REVOKE_ENTRIES} credentials`)
+    const maxEntries = revokeMaxEntries()
+    if (entries.length > maxEntries) {
+      throw new BadRequestError(`entries may select at most ${maxEntries} credentials`)
     }
 
-    const unique: { listId: string; index: number }[] = []
+    const unique = new Map<string, { listId: string; index: number }>()
     for (const entry of entries) {
       if (
         !entry ||
@@ -389,11 +397,24 @@ class IssuanceSessionsService {
       ) {
         throw new BadRequestError('Each entry must be { listId: string, index: integer >= 0 }')
       }
-      if (!unique.some((e) => e.listId === entry.listId && e.index === entry.index)) {
-        unique.push({ listId: entry.listId, index: entry.index })
+      const key = revokeEntryKey(entry)
+      if (!unique.has(key)) {
+        unique.set(key, { listId: entry.listId, index: entry.index })
       }
     }
-    return unique
+    return [...unique.values()]
+  }
+
+  /**
+   * A revoke body the JSON parser skipped (another content type) reaches the controller as no body at all, which
+   * would revoke every credential of the session. Reject it instead.
+   */
+  private assertJsonBody(agentReq: Req) {
+    const headers = agentReq.headers ?? {}
+    const hasBody = Number(headers['content-length'] ?? 0) > 0 || headers['transfer-encoding'] !== undefined
+    if (hasBody && !agentReq.is?.('application/json')) {
+      throw new BadRequestError('The request body must be JSON (Content-Type: application/json)')
+    }
   }
 }
 
