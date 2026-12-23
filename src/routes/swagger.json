@@ -2532,9 +2532,8 @@
 							"$ref": "#/components/schemas/RevokeIssuanceSessionEntry"
 						},
 						"type": "array",
-						"description": "Credentials to revoke, selected by (listId, index). When omitted, every credential\nof the session is revoked. When present it must be a non-empty array, and every\nentry must belong to the session.",
-						"minItems": 1,
-						"maxItems": 100
+						"description": "Credentials to revoke, selected by (listId, index). When omitted, every credential\nof the session is revoked. When present it must be a non-empty array, and every\nentry must belong to the session. The server limits how many entries one request may\nselect (REVOKE_MAX_ENTRIES, 100 by default).",
+						"minItems": 1
 					}
 				},
 				"type": "object",

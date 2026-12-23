@@ -19,10 +19,16 @@ import {
 } from '../../../utils/statusListService'
 import { transformPayloadForVersion } from '../../../utils/vcContext'
 
-/** Most status list entries one revoke request may select. */
-export const MAX_REVOKE_ENTRIES = 100
+const DEFAULT_REVOKE_MAX_ENTRIES = 100
 
-const revokeEntryKey = ({ listId, index }: { listId: string; index: number }) => `${listId}#${index}`
+/** Most status list entries one revoke request may select: REVOKE_MAX_ENTRIES, or 100 when it is not a positive integer. */
+const revokeMaxEntries = () => {
+  const configured = Number(process.env.REVOKE_MAX_ENTRIES)
+  return Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_REVOKE_MAX_ENTRIES
+}
+
+/** Keeps the types apart, so a stored index '5' does not match a requested 5. */
+const revokeEntryKey = ({ listId, index }: { listId: string; index: number }) => JSON.stringify([listId, index])
 
 class IssuanceSessionsService {
   public async createCredentialOffer(options: OpenId4VcIssuanceSessionsCreateOffer, agentReq: Req) {
@@ -375,8 +381,9 @@ class IssuanceSessionsService {
     if (!Array.isArray(entries) || entries.length === 0) {
       throw new BadRequestError('entries must be a non-empty array of { listId, index }')
     }
-    if (entries.length > MAX_REVOKE_ENTRIES) {
-      throw new BadRequestError(`entries may select at most ${MAX_REVOKE_ENTRIES} credentials`)
+    const maxEntries = revokeMaxEntries()
+    if (entries.length > maxEntries) {
+      throw new BadRequestError(`entries may select at most ${maxEntries} credentials`)
     }
 
     const unique = new Map<string, { listId: string; index: number }>()

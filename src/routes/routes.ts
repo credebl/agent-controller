@@ -999,7 +999,7 @@ const models: TsoaRoute.Models = {
     "RevokeIssuanceSessionOptions": {
         "dataType": "refObject",
         "properties": {
-            "entries": {"dataType":"array","array":{"dataType":"refObject","ref":"RevokeIssuanceSessionEntry"},"validators":{"minItems":{"value":1},"maxItems":{"value":100}}},
+            "entries": {"dataType":"array","array":{"dataType":"refObject","ref":"RevokeIssuanceSessionEntry"},"validators":{"minItems":{"value":1}}},
         },
         "additionalProperties": false,
     },

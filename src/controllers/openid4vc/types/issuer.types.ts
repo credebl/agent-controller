@@ -223,9 +223,9 @@ export interface RevokeIssuanceSessionOptions {
   /**
    * Credentials to revoke, selected by (listId, index). When omitted, every credential
    * of the session is revoked. When present it must be a non-empty array, and every
-   * entry must belong to the session.
+   * entry must belong to the session. The server limits how many entries one request may
+   * select (REVOKE_MAX_ENTRIES, 100 by default).
    * @minItems 1
-   * @maxItems 100
    */
   entries?: RevokeIssuanceSessionEntry[]
 }
