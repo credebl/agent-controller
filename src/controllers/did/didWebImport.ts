@@ -7,11 +7,14 @@ import {
   Kms,
   TypedArrayEncoder,
 } from '@credo-ts/core'
-import { createPrivateKey, createPublicKey, type JsonWebKey } from 'node:crypto'
+import { createPrivateKey, createPublicKey, type webcrypto } from 'node:crypto'
 
 import { BadRequestError } from '../../errors'
 
 import { assertValidDidWebDomain } from './didWebDomain'
+
+// `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
+type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
 
 const DID_WEB_PREFIX = 'did:web:'
 

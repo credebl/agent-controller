@@ -1,4 +1,4 @@
-import type { JsonWebKey, KeyObject } from 'node:crypto'
+import type { KeyObject, webcrypto } from 'node:crypto'
 
 import { randomBytes } from 'node:crypto'
 
@@ -10,6 +10,9 @@ import {
   MAX_KEY_IMPORT_PLAINTEXT_LENGTH,
   type KeyImportJweHeader,
 } from './jwe'
+
+// `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
+type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
 
 /**
  * A key import session is the server side of the envelope flow. The client asks for one, encrypts the private key to

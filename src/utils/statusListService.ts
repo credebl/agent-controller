@@ -10,6 +10,7 @@ import { signV2Credential } from '../vc-jsonld/signV2Credential'
 import { MIN_BITSTRING_LENGTH, createEmptyBitstring, decodeBitstring, encodeBitstring, setBit } from './bitstring'
 import { STATUS_LISTS_PATH } from './constant'
 import { getAlgFromVerificationMethod, getVerificationMethod, fetchWithTimeout } from './helpers'
+import { isMlDsaAlgorithm } from './pqcPreview'
 
 const statusListLocks = new Map<string, Promise<void>>()
 
@@ -228,6 +229,18 @@ async function withStatusListLock<T>(listId: string, fn: () => Promise<T>): Prom
   }
 }
 
+/**
+ * W3C Bitstring Status List credentials are signed with the Ed25519 JSON-LD suites. An ML-DSA issuer (PQC preview)
+ * cannot sign them, so refuse up front instead of failing deep inside the signer.
+ */
+function assertBitstringSignable(verificationMethod: VerificationMethod): void {
+  if (isMlDsaAlgorithm(getAlgFromVerificationMethod(verificationMethod))) {
+    throw new BadRequestError(
+      'W3C Bitstring Status Lists cannot be signed with an ML-DSA key yet (their JSON-LD signature suites are Ed25519 only). Use an Ed25519 issuer DID for credentials with a Bitstring status, or a Token Status List (SD-JWT VC).',
+    )
+  }
+}
+
 async function resolveAssertionMethod(agent: Agent, issuerDid: string): Promise<VerificationMethod> {
   const didDocument = await agent.dids.resolve(issuerDid)
   const verificationMethod = didDocument.didDocument ? getVerificationMethod(didDocument.didDocument) : undefined
@@ -401,6 +414,7 @@ export function checkAndCreateBitstringStatusList(
 
     if (res.status === 404) {
       const verificationMethod = await resolveAssertionMethod(agent, issuerDid)
+      assertBitstringSignable(verificationMethod)
       const bits = createEmptyBitstring(listSize)
       const credential = buildBitstringStatusListCredential(listId, issuerDid, bits)
       const vc = await signV2Credential(agent.context, {
@@ -462,6 +476,7 @@ export function revokeBitstringInStatusList(agent: Agent, listId: string, index:
       prepareBitstringStatusListCredential(credential, listId, index)
 
       const verificationMethod = await resolveAssertionMethod(agent, issuerDid)
+      assertBitstringSignable(verificationMethod)
       const vc = await signV2Credential(agent.context, {
         credential,
         verificationMethod: verificationMethod.id,

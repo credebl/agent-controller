@@ -1,5 +1,6 @@
 import type { RecordId } from './examples'
 import type { BitstringStatusVerificationResult } from '../utils/bitstringStatusVerifier'
+import type { MlDsaKeyType } from '../utils/pqcPreview'
 import type {
   AnonCredsCredentialDefinition,
   AnonCredsDidCommCredentialFormat,
@@ -327,7 +328,11 @@ export interface ResolvedDid {
 }
 
 export interface DidCreate {
-  keyType?: KeyAlgorithm
+  /**
+   * Key type for a new key. `ml-dsa-44`, `ml-dsa-65` and `ml-dsa-87` (post-quantum, FIPS 204) are a preview for
+   * `did:key` and `did:web` and need `PQC_PREVIEW_ENABLED=true`; for those a `seed` must be exactly 32 bytes.
+   */
+  keyType?: KeyAlgorithm | MlDsaKeyType
   seed?: string
   domain?: string
   method: string

@@ -1,12 +1,15 @@
 import type { DidX509Policy } from './x509.types'
 import type { AgentContext } from '@credo-ts/core'
-import type { JsonWebKey, KeyObject } from 'node:crypto'
+import type { KeyObject, webcrypto } from 'node:crypto'
 
 import { DidRepository } from '@credo-ts/core'
 import { computeFingerprintAsync, loadPemCertificateChain, loadX509Chain, pctEncode } from '@didx509/core'
 import { createPrivateKey, createPublicKey, X509Certificate as NodeX509Certificate } from 'node:crypto'
 
 import { BadRequestError } from '../../errors'
+
+// `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
+type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
 
 /** Key of the {@link DidRecord} metadata entry that holds the certificate chain a did:x509 is anchored in. */
 export const X509_CHAIN_METADATA_KEY = 'x509chain'
@@ -148,8 +151,10 @@ export function parsePrivateKeyJwk(input: string | JsonWebKey | Record<string, u
   if (jwk.kty === 'oct') {
     throw new BadRequestError('Unable to read privateKeyJwk: symmetric (oct) keys are not supported')
   }
-  if (!jwk.d) {
-    throw new BadRequestError('Unable to read privateKeyJwk: expected a private JWK with a d parameter')
+  // ML-DSA keys (kty AKP, RFC 9964, PQC preview) carry the private seed in `priv` instead of `d`.
+  const hasPrivateKey = jwk.kty === 'AKP' ? Boolean((jwk as { priv?: string }).priv) : Boolean(jwk.d)
+  if (!hasPrivateKey) {
+    throw new BadRequestError('Unable to read privateKeyJwk: expected a private JWK with a d parameter (priv for AKP)')
   }
 
   try {

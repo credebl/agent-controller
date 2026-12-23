@@ -23,9 +23,10 @@ describe('KMS backend selection', () => {
     mockOpenBaoJwk.mockReturnValue(undefined)
   })
 
-  it('routes RSA and EC P-521 to the Node KMS', () => {
+  it('routes RSA, EC P-521 and ML-DSA (AKP) to the Node KMS', () => {
     expect(needsNodeKms({ kty: 'RSA' })).toBe(true)
     expect(needsNodeKms({ kty: 'EC', crv: 'P-521' })).toBe(true)
+    expect(needsNodeKms({ kty: 'AKP' })).toBe(true)
     expect(needsNodeKms({ kty: 'EC', crv: 'P-256' })).toBe(false)
     expect(needsNodeKms({ kty: 'OKP', crv: 'Ed25519' })).toBe(false)
   })

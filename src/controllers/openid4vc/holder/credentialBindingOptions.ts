@@ -8,6 +8,7 @@ import type { Kms } from '@credo-ts/core'
 
 import { BadRequestError, InternalServerError } from '../../../errors/errors'
 import { selectKmsBackendForCreate } from '../../../utils/kms/backend'
+import { isMlDsaAlgorithm, isPqcPreviewEnabled } from '../../../utils/pqcPreview'
 
 export const BINDING_ERROR_CODES = {
   INVALID_BINDING_MODE: 'INVALID_BINDING_MODE',
@@ -51,8 +52,10 @@ export interface NormalizedCredentialBinding {
 type BindingRequestBody = Pick<RequestCredentialBody, 'holderDidUrl' | 'bindingPolicy' | 'binding'>
 
 export interface KeyTypeForAlgorithm {
-  kty: 'OKP' | 'EC' | 'RSA'
+  kty: 'OKP' | 'EC' | 'RSA' | 'AKP'
   crv?: string
+  /** Set for kty `AKP` (ML-DSA, PQC preview). */
+  alg?: string
   modulusLength?: 2048 | 3072 | 4096
 }
 
@@ -77,6 +80,8 @@ export const PREFERRED_NEW_KEY_ALGORITHMS = ['EdDSA', 'ES256', 'ES384', 'ES512',
 export const FRESH_KEY_DID_METHODS = ['did:key', 'did:jwk'] as const
 
 export function getKeyTypeForAlgorithm(algorithm: string): KeyTypeForAlgorithm | undefined {
+  // PQC preview: ML-DSA holder keys only when enabled and explicitly requested; never in PREFERRED_NEW_KEY_ALGORITHMS.
+  if (isMlDsaAlgorithm(algorithm)) return isPqcPreviewEnabled() ? { kty: 'AKP', alg: algorithm } : undefined
   return KEY_TYPES_FOR_ALGORITHMS[algorithm]
 }
 
@@ -201,11 +206,13 @@ function normalizeSignatureAlgorithm(signatureAlgorithm: string): string {
   return normalized
 }
 
-/** did:key cannot encode RSA or P-521 keys. did:jwk can represent every JWK key type. */
+/** did:key cannot encode RSA or P-521 keys (ML-DSA keys use a base64url Multikey). did:jwk can represent every JWK key type. */
 export function isAlgorithmCompatibleWithDidMethod(algorithm: string, didMethod?: string): boolean {
   if (didMethod !== 'did:key') return true
   const keyType = getKeyTypeForAlgorithm(algorithm)
-  return Boolean(keyType && (keyType.kty === 'OKP' || (keyType.kty === 'EC' && keyType.crv !== 'P-521')))
+  return Boolean(
+    keyType && (keyType.kty === 'OKP' || keyType.kty === 'AKP' || (keyType.kty === 'EC' && keyType.crv !== 'P-521')),
+  )
 }
 
 /** The backend the wallet must have registered to create a key for an algorithm, or undefined if it cannot. */

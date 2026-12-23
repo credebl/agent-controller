@@ -1,4 +1,4 @@
-import type { JsonWebKey, KeyObject } from 'node:crypto'
+import type { KeyObject, webcrypto } from 'node:crypto'
 
 import {
   constants,
@@ -10,6 +10,9 @@ import {
   publicEncrypt,
   randomBytes,
 } from 'node:crypto'
+
+// `@types/node` 24+ only exposes JsonWebKey under the webcrypto namespace.
+type JsonWebKey = webcrypto.JsonWebKey & Record<string, unknown>
 
 /**
  * Compact JWE used to protect private key material on its way to the agent.

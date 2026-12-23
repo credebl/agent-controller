@@ -34,4 +34,8 @@ export const ALGORITHM_MAP: Record<string, string> = {
   ed25519: 'EdDSA',
   p256: 'ES256',
   secp256k1: 'ES256K',
+  // PQC preview (PQC_PREVIEW_ENABLED)
+  'ml-dsa-44': 'ML-DSA-44',
+  'ml-dsa-65': 'ML-DSA-65',
+  'ml-dsa-87': 'ML-DSA-87',
 }

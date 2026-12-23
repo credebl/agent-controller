@@ -10,14 +10,16 @@ import {
   inject,
   injectable,
 } from '@credo-ts/core'
-import { NodeKeyManagementService } from '@credo-ts/node'
 
 import { NODE_KMS_BACKEND } from './backend'
+import { MlDsaNodeKeyManagementService } from './mlDsaNodeKms'
 
 /**
  * Askar's KMS only handles EC / OKP / oct keys. The Node (node:crypto) KMS is registered next to it so keys that Askar
  * cannot hold, such as the RSA keys that many CA-issued X.509 certificates use, can still be imported and used for
  * signing. Askar stays the default backend, the Node backend is only picked for operations Askar does not support.
+ *
+ * PILOT: the backend also handles ML-DSA (AKP) keys, see {@link MlDsaNodeKeyManagementService}.
  */
 export { NODE_KMS_BACKEND }
 
@@ -84,7 +86,7 @@ export class NodeKmsModule implements Module {
 
     const kmsConfig = dependencyManager.resolve(CredoKms.KeyManagementModuleConfig)
     if (!kmsConfig.backends.some((backend) => backend.backend === NODE_KMS_BACKEND)) {
-      kmsConfig.registerBackend(new NodeKeyManagementService(new RecordNodeKeyManagementStorage()))
+      kmsConfig.registerBackend(new MlDsaNodeKeyManagementService(new RecordNodeKeyManagementStorage()))
     }
   }
 }
