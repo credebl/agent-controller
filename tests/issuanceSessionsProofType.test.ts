@@ -172,4 +172,19 @@ describe('IssuanceSessionsService proofType for VCDM 2.0 ldp_vc', () => {
     await issuanceSessionService.createCredentialOffer(options, request)
     expect(request.agent.dids.resolveDidDocument).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['ldp-credential', CredentialFormat.LdpVc],
+    ['jwt-credential', CredentialFormat.JwtVcJsonLd],
+  ])('keeps the VCDM 1.1 contexts out of a revocable VCDM 2.0 %s offered without version', async (id, format) => {
+    process.env.STATUS_LIST_SERVER_URL = 'https://status.example.com'
+    try {
+      const options = offer({ credentialSupportedId: id, format, statusListDetails: { listId: 'l', index: 1 } }, null)
+      const { payload } = (await create({ ...options, isRevocable: true })).issuanceMetadata.credentials[0]
+      expect(payload['@context']).toEqual(['https://www.w3.org/ns/credentials/v2'])
+      expect(payload.credentialStatus.type).toBe('BitstringStatusListEntry')
+    } finally {
+      delete process.env.STATUS_LIST_SERVER_URL
+    }
+  })
 })

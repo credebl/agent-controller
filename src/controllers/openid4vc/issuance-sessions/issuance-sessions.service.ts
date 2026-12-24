@@ -34,7 +34,9 @@ class IssuanceSessionsService {
 
         const format = cred.format as unknown as CredentialFormat
         const isJsonLdFormat = format === CredentialFormat.JwtVcJsonLd || format === CredentialFormat.LdpVc
-        const effectiveVersion = options.version === 'v2.0' && isJsonLdFormat ? 'v2.0' : undefined
+        // A payload that already is VCDM 2.0 counts as v2.0 too, so it never gets the VCDM 1.1 or status contexts
+        const effectiveVersion =
+          isJsonLdFormat && this.isVcdm2Credential(cred.payload, options.version) ? 'v2.0' : undefined
 
         this.validateCredentialConfig(cred, supported, effectiveVersion)
         await this.validateLdpProofType(cred, effectiveVersion, agentReq)
@@ -119,12 +121,6 @@ class IssuanceSessionsService {
   }
 
   /**
-   * `proofType` applies to VCDM 2.0 `ldp_vc` credentials only. Each of their proofs needs an Ed25519 issuer key, and the
-   * legacy suites a matching verification method (`Ed25519Signature2020` only `Ed25519VerificationKey2020`,
-   * `Ed25519Signature2018` any other), so an offer that can't be signed is
-   * rejected here instead of failing with `server_error` when the wallet requests the credential.
-   */
-  /**
    * Whether the credential is issued as VCDM 2.0: the offer asks for version 'v2.0', or the payload already is one (the
    * same test the credential mapper uses to sign it), e.g. a platform template with vcVersion v2.
    */
@@ -135,6 +131,12 @@ class IssuanceSessionsService {
     return contexts.includes(CREDENTIALS_CONTEXT_V2_URL) || Boolean(payload?.validFrom || payload?.validUntil)
   }
 
+  /**
+   * `proofType` applies to VCDM 2.0 `ldp_vc` credentials only. Each of their proofs needs an Ed25519 issuer key, and the
+   * legacy suites a matching verification method (`Ed25519Signature2020` only `Ed25519VerificationKey2020`,
+   * `Ed25519Signature2018` any other), so an offer that can't be signed is
+   * rejected here instead of failing with `server_error` when the wallet requests the credential.
+   */
   private async validateLdpProofType(cred: any, version: string | undefined, agentReq: Req) {
     const isVcdm2LdpVc = cred.format === CredentialFormat.LdpVc && this.isVcdm2Credential(cred.payload, version)
     if (cred.proofType !== undefined) {

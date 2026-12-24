@@ -1,0 +1,13 @@
+diff --git a/node_modules/@credo-ts/core/build/modules/w3c-di/cryptosuites/eddsa-jcs-2022/EddsaJcs2022Cryptosuite.mjs b/node_modules/@credo-ts/core/build/modules/w3c-di/cryptosuites/eddsa-jcs-2022/EddsaJcs2022Cryptosuite.mjs
+index 0000000..1111111 100644
+--- a/node_modules/@credo-ts/core/build/modules/w3c-di/cryptosuites/eddsa-jcs-2022/EddsaJcs2022Cryptosuite.mjs
++++ b/node_modules/@credo-ts/core/build/modules/w3c-di/cryptosuites/eddsa-jcs-2022/EddsaJcs2022Cryptosuite.mjs
+@@ -51,7 +51,7 @@
+ 		if ("@context" in proofOptions) {
+ 			const proofContext = asArray(proofOptions["@context"]);
+ 			const documentContext = asArray(unsecuredDocument["@context"]);
+-			if (!(documentContext.length >= proofContext.length && proofContext.every((value, index) => documentContext[index] === value))) return {
++			if (!(documentContext.length >= proofContext.length && proofContext.every((value, index) => this.canonicalizeJcsStrict(documentContext[index]) === this.canonicalizeJcsStrict(value)))) return {
+ 				verified: false,
+ 				verifiedDocument: null
+ 			};
