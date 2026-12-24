@@ -11,6 +11,7 @@ import {
   Kms,
   type VerificationMethod,
   W3cCredentialRecord,
+  W3cV2CredentialRecord,
   getPublicJwkFromVerificationMethod,
   parseDid,
   tryParseDid,
@@ -77,6 +78,9 @@ export function assertW3cCredentialsBoundToHolderDid(records: unknown[], holderD
     let subjectIdsPerCredential: string[][]
     if (record instanceof W3cCredentialRecord) {
       subjectIdsPerCredential = [record.firstCredential.credentialSubjectIds]
+    } else if (record instanceof W3cV2CredentialRecord) {
+      // VCDM 2.0 vc+jwt and Data Integrity credentials stored by Credo
+      subjectIdsPerCredential = [record.firstCredential.resolvedCredential.credentialSubjectIds]
     } else if (record instanceof GenericRecord && record.getTags()[LDP_VC_V2_RECORD_TAG] === 'true') {
       // Every credential in the response is stored, so each one must be bound to the holder
       subjectIdsPerCredential = getVcdm2SubjectIds(record.content.credentials)

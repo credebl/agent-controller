@@ -510,18 +510,24 @@ describe('applyDcqlSelection', () => {
     expect(entry.disclosedPaths).toEqual([['role']])
   })
 
-  it('rejects W3C V2 Data Integrity credentials for DCQL selection', () => {
+  it('uses the selected W3C V2 Data Integrity credential', () => {
     const w3cV2Di = {
       record: { id: 'w3c-v2-di', type: 'W3cV2CredentialRecord', firstCredential: { claimFormat: ClaimFormat.DiVc } },
-      claims: { valid_claim_sets: [{ output: {} }] },
+      claims: { valid_claim_sets: [{ output: { role: 'member' } }] },
     } as never
     const queryResult = {
       credential_matches: { 'query-1': { success: true, valid_credentials: [w3cV2Di] } },
     } as never
 
-    expect(() => applyDcqlSelection(queryResult, dcqlAutoSelection, { 'query-1': ['w3c-v2-di'] })).toThrow(
-      BadRequestError,
-    )
+    const result = applyDcqlSelection(queryResult, dcqlAutoSelection, { 'query-1': ['w3c-v2-di'] })
+
+    expect(result['query-1']).toEqual([
+      {
+        claimFormat: ClaimFormat.DiVc,
+        credentialRecord: expect.objectContaining({ id: 'w3c-v2-di' }),
+        disclosedPayload: { role: 'member' },
+      },
+    ])
   })
 
   it('rejects unsupported credential record types', () => {

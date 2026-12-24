@@ -11,6 +11,15 @@ export interface OpenId4VciOfferCredentials {
     x5c?: string[]
     keyId?: string
   }
+  /**
+   * Proof of a VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` credential: a W3C Data Integrity proof with the
+   * `eddsa-jcs-2022` cryptosuite (default), or a linked data signature `Ed25519Signature2018` or
+   * `Ed25519Signature2020`. All need an Ed25519 issuer key; `Ed25519Signature2020` also needs an
+   * `Ed25519VerificationKey2020` verification method (such as a `did:web` created with that type), which
+   * `Ed25519Signature2018` can't use.
+   * Not allowed for other formats or VCDM 1.1.
+   */
+  proofType?: 'eddsa-jcs-2022' | 'Ed25519Signature2018' | 'Ed25519Signature2020'
   statusListDetails?: {
     listId: string
     index: number

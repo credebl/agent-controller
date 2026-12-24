@@ -3,7 +3,7 @@ import type { AgentContext, JsonObject, GenericRecord } from '@credo-ts/core'
 import { ClaimFormat, DcqlService, GenericRecordsApi, W3cV2CredentialService, asArray } from '@credo-ts/core'
 import { OpenId4VpVerifierService } from '@credo-ts/openid4vc'
 
-import { LDP_VC_V2_RECORD_TAG } from './ldpV2Record'
+import { LDP_VC_V2_RECORD_TAG, hasDataIntegrityProof } from './ldpV2Record'
 import { getExpandedTypes, isVcdm2Presentation, signV2Presentation, verifyV2Presentation } from './v2Presentation'
 
 type AnyFn = (...args: any[]) => any
@@ -96,6 +96,11 @@ function splitByRecordKind(credentialQueryToCredential: Record<string, any[]>) {
     }
   }
   return { ours, others }
+}
+
+/** A VCDM 2.0 presentation secured with a legacy Ed25519 suite; Data Integrity presentations go to Credo. */
+function isLegacyVcdm2Presentation(presentation: unknown): boolean {
+  return isVcdm2Presentation(presentation) && !hasDataIntegrityProof(presentation)
 }
 
 let installed = false
@@ -197,14 +202,15 @@ export function installOpenId4VpV2Ldp(): void {
 
   const decodePresentation = verifier.decodePresentation
   verifier.decodePresentation = function (this: unknown, agentContext: AgentContext, options: any) {
-    if (options.format === ClaimFormat.LdpVp && isVcdm2Presentation(options.presentation)) {
+    if (options.format === ClaimFormat.LdpVp && isLegacyVcdm2Presentation(options.presentation)) {
       return new LdpVpV2(options.presentation)
     }
     return decodePresentation.call(this, agentContext, options)
   }
 
-  // Credo's verifyPresentation sends an ldp_vp with the VCDM 2.0 context through decodePresentation (above, which
-  // returns an LdpVpV2) and then W3cV2CredentialService.verifyPresentation, which only knows DataIntegrityProof.
+  // Credo's verifyPresentation sends a legacy-suite VCDM 2.0 ldp_vp through decodePresentation (above, which returns
+  // an LdpVpV2) and then W3cV2CredentialService.verifyPresentation, which only knows DataIntegrityProof. A Data
+  // Integrity presentation is decoded by Credo itself and never reaches the LdpVpV2 branch below.
   // Only that call is replaced, so Credo's own flow, including the verifyW3cCredentialStatus hook, still runs.
   const v2CredentialService = W3cV2CredentialService.prototype as unknown as Record<string, AnyFn>
   const verifyV2CredentialPresentation = v2CredentialService.verifyPresentation

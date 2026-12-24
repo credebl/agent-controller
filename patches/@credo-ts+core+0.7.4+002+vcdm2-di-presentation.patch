@@ -1,0 +1,158 @@
+diff --git a/node_modules/@credo-ts/core/build/modules/dcql/DcqlService.mjs b/node_modules/@credo-ts/core/build/modules/dcql/DcqlService.mjs
+index f3fa190..bdd85bb 100644
+--- a/node_modules/@credo-ts/core/build/modules/dcql/DcqlService.mjs
++++ b/node_modules/@credo-ts/core/build/modules/dcql/DcqlService.mjs
+@@ -15,6 +15,8 @@ import { W3cPresentation } from "../vc/models/presentation/W3cPresentation.mjs";
+ import { W3cV2Credential } from "../vc/models/credential/W3cV2Credential.mjs";
+ import { W3cV2JwtVerifiableCredential } from "../vc/jwt-vc/W3cV2JwtVerifiableCredential.mjs";
+ import { W3cV2SdJwtVerifiableCredential } from "../vc/sd-jwt-vc/W3cV2SdJwtVerifiableCredential.mjs";
++import { W3cV2DataIntegrityVerifiableCredential } from "../vc/data-integrity/W3cV2DataIntegrityVerifiableCredential.mjs";
++import { Ed25519PublicJwk } from "../kms/jwk/kty/okp/Ed25519PublicJwk.mjs";
+ import { W3cV2EnvelopedVerifiableCredential } from "../vc/models/credential/W3cV2EnvelopedVerifiableCredential.mjs";
+ import { W3cV2Presentation } from "../vc/models/presentation/W3cV2Presentation.mjs";
+ import { applyDisclosuresForPaths, buildDisclosureFrameForPayload, buildPresentationFrameForPaths, getClaimPathsForDcqlClaimSet } from "../sd-jwt-vc/disclosureFrame.mjs";
+@@ -83,6 +85,8 @@ let DcqlService = class DcqlService {
+ 				$or: dcqlQuery.credentials.flatMap((c) => c.format === "ldp_vc" ? c.meta.type_values : []).map((typeValues) => ({ expandedTypes: typeValues }))
+ 			});
+ 			allRecords.push(...w3cRecords);
++			const w3cV2DiRecords = await agentContext.dependencyManager.resolve(W3cV2CredentialRepository).findByQuery(agentContext, { claimFormat: "di_vc" });
++			allRecords.push(...w3cV2DiRecords);
+ 		}
+ 		if (dcqlQuery.credentials.filter((credentialQuery) => credentialQuery.format === "vc+sd-jwt" && !!credentialQuery.meta && "type_values" in credentialQuery.meta).length > 0) {
+ 			const w3cV2Records = await agentContext.dependencyManager.resolve(W3cV2CredentialRepository).findByQuery(agentContext, {
+@@ -160,6 +164,20 @@ let DcqlService = class DcqlService {
+ 				type: vc.type
+ 			};
+ 		}
++		if (presentation.claimFormat === "di_vp") {
++			const entries = presentation.securedPresentation.verifiableCredential;
++			const firstEntry = Array.isArray(entries) ? entries[0] : entries;
++			if (!firstEntry || typeof firstEntry !== "object") throw new DcqlError("Expected an embedded Data Integrity credential for ldp_vc presentation claim extraction");
++			const credential = W3cV2DataIntegrityVerifiableCredential.fromObject(firstEntry);
++			const expandedTypes = await agentContext.dependencyManager.resolve(W3cJsonLdCredentialService).getExpandedTypesForJsonLdDocument(agentContext, credential.securedCredential);
++			return {
++				cryptographic_holder_binding: hasHolderBinding(void 0, credential.resolvedCredential.credentialSubjectIds),
++				credential_format: "ldp_vc",
++				authority: void 0,
++				claims: credential.resolvedCredential.toJSON(),
++				type: [...new Set([...expandedTypes, ...asArray(credential.resolvedCredential.type)])]
++			};
++		}
+ 		if (presentation.claimFormat === "ldp_vp") {
+ 			const vc = Array.isArray(presentation.verifiableCredential) ? presentation.verifiableCredential[0] : presentation.verifiableCredential;
+ 			const expandedTypes = await agentContext.dependencyManager.resolve(W3cJsonLdCredentialService).getExpandedTypesForCredential(agentContext, vc);
+@@ -188,6 +206,11 @@ let DcqlService = class DcqlService {
+ 		const credentialRecords = await this.queryCredentialsForDcqlQuery(agentContext, dcqlQuery);
+ 		const credentialRecordsWithFormatDuplicates = [];
+ 		const parsedQuery = DcqlQuery.parse(dcqlQuery);
++		const expandedDiTypesByRecordId = /* @__PURE__ */ new Map();
++		for (const record of credentialRecords) if (record.type === "W3cV2CredentialRecord" && record.firstCredential.claimFormat === "di_vc") {
++			const expandedTypes = await agentContext.dependencyManager.resolve(W3cJsonLdCredentialService).getExpandedTypesForJsonLdDocument(agentContext, record.firstCredential.securedCredential);
++			expandedDiTypesByRecordId.set(record.id, expandedTypes);
++		}
+ 		const dcqlCredentials = credentialRecords.flatMap((record) => {
+ 			if (record.type === "MdocRecord") {
+ 				credentialRecordsWithFormatDuplicates.push(record);
+@@ -253,6 +276,17 @@ let DcqlService = class DcqlService {
+ 					cryptographic_holder_binding: hasHolderBinding(void 0, firstCredential.credentialSubjectIds)
+ 				};
+ 			}
++			if (record.type === "W3cV2CredentialRecord" && record.firstCredential.claimFormat === "di_vc") {
++				credentialRecordsWithFormatDuplicates.push(record);
++				const firstCredential = record.firstCredential;
++				return {
++					credential_format: "ldp_vc",
++					authority: void 0,
++					type: [...new Set([...expandedDiTypesByRecordId.get(record.id) ?? [], ...asArray(firstCredential.resolvedCredential.type)])],
++					claims: firstCredential.resolvedCredential.toJSON(),
++					cryptographic_holder_binding: hasHolderBinding(void 0, firstCredential.resolvedCredential.credentialSubjectIds)
++				};
++			}
+ 			if (record.type === "W3cV2CredentialRecord") {
+ 				credentialRecordsWithFormatDuplicates.push(record);
+ 				const firstCredential = record.firstCredential;
+@@ -385,7 +419,11 @@ let DcqlService = class DcqlService {
+ 		};
+ 		if (validCredential.record.type === "W3cV2CredentialRecord") {
+ 			const claimFormat = validCredential.record.firstCredential.claimFormat;
+-			if (claimFormat === "di_vc") throw new DcqlError("DCQL credential selection does not support W3C V2 Data Integrity credentials yet");
++			if (claimFormat === "di_vc") return {
++				claimFormat,
++				credentialRecord: validCredential.record,
++				disclosedPayload: validCredential.claims.valid_claim_sets[0].output
++			};
+ 			if (claimFormat === "vc+sd-jwt") return {
+ 				claimFormat,
+ 				credentialRecord: validCredential.record,
+@@ -564,6 +602,27 @@ let DcqlService = class DcqlService {
+ 				});
+ 				encodedCreatedPresentation = signedPresentation.encoded;
+ 				createdPresentation = signedPresentation;
++			} else if (presentationToCreate.claimFormat === "di_vp") {
++				const diCredential = presentationToCreate.credentialRecord.firstCredential;
++				if (!(diCredential instanceof W3cV2DataIntegrityVerifiableCredential)) throw new DcqlError("Expected a Data Integrity credential for di_vp presentation creation");
++				const subjectId = diCredential.resolvedCredential.credentialSubjectIds[0];
++				if (!subjectId) throw new DcqlError("Cannot create presentation for credentials without subject id");
++				const verificationMethod = await this.getVerificationMethodForSubjectId(agentContext, subjectId);
++				const w3cV2CredentialService = agentContext.resolve(W3cV2CredentialService);
++				const w3cV2Presentation = new W3cV2Presentation({
++					holder: verificationMethod.controller,
++					verifiableCredential: [diCredential.securedCredential]
++				});
++				const signedPresentation = await w3cV2CredentialService.signPresentation(agentContext, {
++					format: "di_vp",
++					presentation: w3cV2Presentation,
++					verificationMethod: verificationMethod.id,
++					cryptosuite: this.getCryptosuiteForVerificationMethod(verificationMethod),
++					challenge,
++					domain
++				});
++				encodedCreatedPresentation = signedPresentation.securedPresentation;
++				createdPresentation = signedPresentation;
+ 			} else if (presentationToCreate.claimFormat === "vp+sd-jwt") {
+ 				const presentationFrame = this.getPresentationFrame(presentationToCreate.credentialRecord.firstCredential.encoded, presentationToCreate);
+ 				if (!domain) throw new DcqlError("Missing domain property for creating SdJwtVc presentation.");
+@@ -614,6 +673,10 @@ let DcqlService = class DcqlService {
+ 		const [verificationMethod] = didDocument.findVerificationMethodsByPurpose(["authentication"]);
+ 		return verificationMethod;
+ 	}
++	getCryptosuiteForVerificationMethod(verificationMethod) {
++		if (getPublicJwkFromVerificationMethod(verificationMethod).is(Ed25519PublicJwk)) return "eddsa-jcs-2022";
++		throw new DcqlError(`No Data Integrity cryptosuite available for the holder key of verification method '${verificationMethod.id}'. Only Ed25519 keys are supported.`);
++	}
+ 	getProofTypeForLdpVc(agentContext, verificationMethod) {
+ 		const signatureSuiteRegistry = agentContext.dependencyManager.resolve(SignatureSuiteRegistry);
+ 		const publicJwk = getPublicJwkFromVerificationMethod(verificationMethod);
+diff --git a/node_modules/@credo-ts/core/build/modules/dcql/utils/DcqlPresentationsToCreate.mjs b/node_modules/@credo-ts/core/build/modules/dcql/utils/DcqlPresentationsToCreate.mjs
+index d78c960..4f1a2d2 100644
+--- a/node_modules/@credo-ts/core/build/modules/dcql/utils/DcqlPresentationsToCreate.mjs
++++ b/node_modules/@credo-ts/core/build/modules/dcql/utils/DcqlPresentationsToCreate.mjs
+@@ -42,6 +42,13 @@ function dcqlGetPresentationsToCreate(credentialsForInputDescriptor) {
+ 					disclosedPayload: match.disclosedPayload
+ 				};
+ 				break;
++			case "di_vc":
++				presentationToCreate = {
++					claimFormat: "di_vp",
++					credentialRecord: match.credentialRecord,
++					disclosedPayload: match.disclosedPayload
++				};
++				break;
+ 			case "vc+sd-jwt":
+ 				presentationToCreate = {
+ 					claimFormat: "vp+sd-jwt",
+diff --git a/node_modules/@credo-ts/core/build/modules/vc/linked-data-proofs/W3cJsonLdCredentialService.mjs b/node_modules/@credo-ts/core/build/modules/vc/linked-data-proofs/W3cJsonLdCredentialService.mjs
+index 435a344..d10194c 100644
+--- a/node_modules/@credo-ts/core/build/modules/vc/linked-data-proofs/W3cJsonLdCredentialService.mjs
++++ b/node_modules/@credo-ts/core/build/modules/vc/linked-data-proofs/W3cJsonLdCredentialService.mjs
+@@ -205,6 +205,10 @@ let W3cJsonLdCredentialService = class W3cJsonLdCredentialService {
+ 	getVerificationMethodTypesByProofType(proofType) {
+ 		return this.getSigningSuiteInfo(proofType).verificationMethodTypes;
+ 	}
++	async getExpandedTypesForJsonLdDocument(agentContext, document) {
++		const [expanded] = await jsonld_default.expand(document, { documentLoader: this.jsonLdModuleConfig.documentLoader(agentContext) });
++		return asArray(expanded?.["@type"] ?? []);
++	}
+ 	async getExpandedTypesForCredential(agentContext, credential) {
+ 		const expandedTypes = (await jsonld_default.expand(JsonTransformer.toJSON(credential), { documentLoader: this.jsonLdModuleConfig.documentLoader(agentContext) }))[0]["@type"];
+ 		return asArray(expandedTypes);
