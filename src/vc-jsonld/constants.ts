@@ -23,3 +23,21 @@ export const DEFAULT_V2_PROOF_TYPE = 'Ed25519Signature2018'
 export const SUPPORTED_V2_PROOF_TYPES = ['Ed25519Signature2018', 'Ed25519Signature2020'] as const
 
 export type SupportedV2ProofType = (typeof SUPPORTED_V2_PROOF_TYPES)[number]
+
+/** W3C Data Integrity cryptosuite Credo signs VCDM 2.0 `ldp_vc` credentials with (`DataIntegrityProof`). */
+export const VCDM2_DATA_INTEGRITY_CRYPTOSUITE = 'eddsa-jcs-2022'
+
+/**
+ * Proofs an OID4VCI offer can ask for on a VCDM 2.0 `ldp_vc` credential (`proofType` on the offered credential).
+ * `eddsa-jcs-2022` is signed by Credo; the legacy Ed25519 suites by `signV2Credential` in this folder.
+ */
+export const VCDM2_LDP_PROOF_TYPES = [VCDM2_DATA_INTEGRITY_CRYPTOSUITE, ...SUPPORTED_V2_PROOF_TYPES] as const
+
+export type Vcdm2LdpProofType = (typeof VCDM2_LDP_PROOF_TYPES)[number]
+
+/** Proof of a VCDM 2.0 `ldp_vc` credential whose offer names none. */
+export const DEFAULT_VCDM2_LDP_PROOF_TYPE: Vcdm2LdpProofType = VCDM2_DATA_INTEGRITY_CRYPTOSUITE
+
+export function isLegacyV2ProofType(proofType: unknown): proofType is SupportedV2ProofType {
+  return (SUPPORTED_V2_PROOF_TYPES as readonly unknown[]).includes(proofType)
+}

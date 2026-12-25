@@ -1,0 +1,70 @@
+diff --git a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
+index 178c328..ef9e58f 100644
+--- a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
++++ b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
+@@ -1,7 +1,7 @@
+ import { OpenId4VcVerifierModuleConfig } from "./OpenId4VcVerifierModuleConfig.mjs";
+ import { storeActorIdForContextCorrelationId } from "../shared/router/tenants.mjs";
+ import "../shared/router/index.mjs";
+-import { credoJwtIssuerToOpenId4VcJwtIssuer, dcqlCredentialQueryToPresentationFormat, getSupportedJwaSignatureAlgorithms } from "../shared/utils.mjs";
++import { credoJwtIssuerToOpenId4VcJwtIssuer, dcqlCredentialQueryToPresentationFormat, getSupportedJwaSignatureAlgorithms, isW3cV2DataIntegrityPresentation } from "../shared/utils.mjs";
+ import { getOid4vcCallbacks } from "../shared/callbacks.mjs";
+ import __decorateMetadata from "../_virtual/_@oxc-project_runtime@0.151.0/helpers/esm/decorateMetadata.mjs";
+ import __decorateParam from "../_virtual/_@oxc-project_runtime@0.151.0/helpers/esm/decorateParam.mjs";
+@@ -14,7 +14,7 @@ import { OpenId4VcVerificationSessionRepository } from "./repository/OpenId4VcVe
+ import { OpenId4VcVerifierRecord } from "./repository/OpenId4VcVerifierRecord.mjs";
+ import { OpenId4VcVerifierRepository } from "./repository/OpenId4VcVerifierRepository.mjs";
+ import "./repository/index.mjs";
+-import { ClaimFormat, CredoError, DcqlService, DifPresentationExchangeService, EventEmitter, Hasher, InjectionSymbols, JsonEncoder, JsonTransformer, Jwt, Kms, Mdoc, MdocDeviceResponse, SdJwtVcApi, SignatureSuiteRegistry, TrustedIssuerContext, TypedArrayEncoder, W3cCredentialService, W3cJsonLdVerifiablePresentation, W3cJwtVerifiablePresentation, W3cV2CredentialService, W3cV2SdJwtVerifiablePresentation, X509Certificate, X509ModuleConfig, X509Service, extractPresentationsWithDescriptorsFromSubmission, getDomainFromUrl, inject, injectable, isMdocSupportedSignatureAlgorithm, joinUriParts, legacyTrustedCertificatesToTrustedIssuers, mapNonEmptyArray, utils } from "@credo-ts/core";
++import { ClaimFormat, CredoError, DcqlService, DifPresentationExchangeService, EventEmitter, Hasher, InjectionSymbols, JsonEncoder, JsonTransformer, Jwt, Kms, Mdoc, MdocDeviceResponse, SdJwtVcApi, SignatureSuiteRegistry, TrustedIssuerContext, TypedArrayEncoder, W3cCredentialService, W3cJsonLdVerifiablePresentation, W3cJwtVerifiablePresentation, W3cV2CredentialService, W3cV2DataIntegrityVerifiablePresentation, W3cV2Presentation, W3cV2SdJwtVerifiablePresentation, X509Certificate, X509ModuleConfig, X509Service, extractPresentationsWithDescriptorsFromSubmission, getDomainFromUrl, inject, injectable, isMdocSupportedSignatureAlgorithm, joinUriParts, legacyTrustedCertificatesToTrustedIssuers, mapNonEmptyArray, utils } from "@credo-ts/core";
+ import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from "@openid4vc/oauth2";
+ import { JarmMode, Openid4vpVerifier, calculateX509HashClientIdPrefixValue, getOpenid4vpClientId, isJarmResponseMode, isOpenid4vpAuthorizationRequestDcApi, zOpenid4vpAuthorizationResponse } from "@openid4vc/openid4vp";
+ //#region src/openid4vc-verifier/OpenId4VpVerifierService.ts
+@@ -533,6 +533,7 @@ let OpenId4VpVerifierService = class OpenId4VpVerifierService {
+ 	}
+ 	decodePresentation(agentContext, options) {
+ 		const { presentation, format } = options;
++		if (format === ClaimFormat.LdpVp && isW3cV2DataIntegrityPresentation(presentation)) return W3cV2DataIntegrityVerifiablePresentation.fromObject(presentation, JsonTransformer.fromJSON(presentation, W3cV2Presentation, { validate: false }));
+ 		if (format === ClaimFormat.SdJwtDc) {
+ 			if (typeof presentation !== "string") throw new CredoError(`Expected vp_token entry for format ${format} to be of type string`);
+ 			return agentContext.dependencyManager.resolve(SdJwtVcApi).fromCompact(presentation);
+@@ -693,6 +694,20 @@ let OpenId4VpVerifierService = class OpenId4VpVerifierService {
+ 				});
+ 				isValid = verificationResult.isValid;
+ 				cause = verificationResult.error;
++			} else if (format === ClaimFormat.LdpVp && isW3cV2DataIntegrityPresentation(presentation)) {
++				const diVp = this.decodePresentation(agentContext, {
++					presentation,
++					format
++				});
++				verifiablePresentation = diVp;
++				const verificationResult = await this.w3cV2CredentialService.verifyPresentation(agentContext, {
++					presentation: diVp,
++					challenge: options.nonce,
++					domain: options.audience,
++					trustedIssuers: this.getOid4vpW3cTrustedIssuers(agentContext, options.verificationSession, options.dcql)
++				});
++				isValid = verificationResult.isValid;
++				cause = verificationResult.error;
+ 			} else {
+ 				const ldpVp = JsonTransformer.fromJSON(presentation, W3cJsonLdVerifiablePresentation);
+ 				verifiablePresentation = ldpVp;
+diff --git a/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs b/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs
+index e809065..f21cc97 100644
+--- a/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs
++++ b/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs
+@@ -137,7 +137,12 @@ function dcqlCredentialQueryToPresentationFormat(credential) {
+ 		case "mso_mdoc": return ClaimFormat.MsoMdoc;
+ 	}
+ }
++function isW3cV2DataIntegrityPresentation(presentation) {
++	if (typeof presentation !== "object" || presentation === null) return false;
++	const context = presentation["@context"];
++	return (Array.isArray(context) ? context[0] : context) === "https://www.w3.org/ns/credentials/v2";
++}
+ //#endregion
+-export { credoJwtIssuerToOpenId4VcJwtIssuer, dcqlCredentialQueryToPresentationFormat, decodeJwtIssuer, encodeJwtIssuer, getProofTypeFromPublicJwk, getPublicJwkFromDid, getSupportedJwaSignatureAlgorithms, getSupportedResponseEncryptionJwks, getVerificationMethodFromDid, supportedJarmContentEncryptionAlgorithms };
++export { isW3cV2DataIntegrityPresentation, credoJwtIssuerToOpenId4VcJwtIssuer, dcqlCredentialQueryToPresentationFormat, decodeJwtIssuer, encodeJwtIssuer, getProofTypeFromPublicJwk, getPublicJwkFromDid, getSupportedJwaSignatureAlgorithms, getSupportedResponseEncryptionJwks, getVerificationMethodFromDid, supportedJarmContentEncryptionAlgorithms };
+ 
+ //# sourceMappingURL=utils.mjs.map
+\ No newline at end of file

@@ -31,8 +31,9 @@ import {
   W3cCredentialRepository,
   W3cCredentialService,
   JsonTransformer,
-  // W3cV2CredentialRecord,
-  // W3cV2CredentialService,
+  W3cV2CredentialRecord,
+  W3cV2CredentialRepository,
+  W3cV2CredentialService,
 } from '@credo-ts/core'
 import {
   OpenId4VciAuthorizationFlow,
@@ -111,7 +112,11 @@ export class HolderService {
     const w3cRecords = await w3cCredentialRepository.findByQuery(agentReq.agent.context, tagQuery)
     // VCDM 2.0 ldp_vc credentials are kept in generic records (Credo has no record type for their proofs)
     const v2Records = await agentReq.agent.genericRecords.findAllByQuery({ [LDP_VC_V2_RECORD_TAG]: 'true' })
-    const records = [...w3cRecords, ...this.filterV2LdpRecords(v2Records, query)]
+    const records = [
+      ...w3cRecords,
+      ...(await this.findW3cV2Records(agentReq, query)),
+      ...this.filterV2LdpRecords(v2Records, query),
+    ]
     return this.paginateRecords(records, query, [
       'credentialType',
       'types',
@@ -121,6 +126,14 @@ export class HolderService {
       'vct',
       'docType',
     ])
+  }
+
+  /** VCDM 2.0 credentials stored by Credo (`vc+jwt` and Data Integrity `di_vc`), filtered by `types`. */
+  private findW3cV2Records(agentReq: Req, query: CredentialListQuery): Promise<W3cV2CredentialRecord[]> {
+    // VCDM 2.0 records carry no `credentialType` tag, so they cannot match that filter
+    if (this.normalizeFilterValue(query.credentialType)) return Promise.resolve([])
+    const repository = agentReq.agent.dependencyManager.resolve(W3cV2CredentialRepository)
+    return repository.findByQuery(agentReq.agent.context, this.buildTagQuery({ types: query.types }))
   }
 
   private filterV2LdpRecords(records: GenericRecord[], query: CredentialListQuery): GenericRecord[] {
@@ -513,8 +526,7 @@ export class HolderService {
           })
         }
 
-        /*
-        W3C V2.0 Support
+        // VCDM 2.0 vc+jwt and Data Integrity (di_vc) credentials
         if (
           credentialRecord instanceof W3cV2CredentialRecord ||
           (credentialRecord as any).type === 'W3cV2CredentialRecord'
@@ -523,7 +535,6 @@ export class HolderService {
             record: credentialRecord as W3cV2CredentialRecord,
           })
         }
-        */
 
         const generic: unknown = credentialRecord
         if (generic instanceof GenericRecord) {
@@ -827,18 +838,17 @@ export class HolderService {
         return await agentReq.agent.genericRecords.deleteById(credentialId)
       }
 
-      const w3cCredentialService = await agentReq.agent.dependencyManager.resolve(W3cCredentialService)
-      // const w3cV2CredentialService = await agentReq.agent.dependencyManager.resolve(W3cV2CredentialService)
-
-      try {
-        return await w3cCredentialService.removeCredentialRecord(agentReq.agent.context, credentialId)
-      } catch (error) {
-        /* 
-        // W3C V2.0 Support
-        return await w3cV2CredentialService.removeCredentialRecord(agentReq.agent.context, credentialId)
-        */
-        throw error
+      const w3cV2Record = await agentReq.agent.dependencyManager
+        .resolve(W3cV2CredentialRepository)
+        .findById(agentReq.agent.context, credentialId)
+      if (w3cV2Record) {
+        return await agentReq.agent.dependencyManager
+          .resolve(W3cV2CredentialService)
+          .removeCredentialRecord(agentReq.agent.context, credentialId)
       }
+
+      const w3cCredentialService = await agentReq.agent.dependencyManager.resolve(W3cCredentialService)
+      return await w3cCredentialService.removeCredentialRecord(agentReq.agent.context, credentialId)
     } else if (credentialType === CredentialType.SD_JWT) {
       const sdJwtRecord = await agentReq.agent.sdJwtVc.getById(credentialId)
       if (sdJwtRecord) {
