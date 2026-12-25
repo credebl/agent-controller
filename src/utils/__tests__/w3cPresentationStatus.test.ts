@@ -1,3 +1,5 @@
+import type { Mock } from 'bun:test'
+
 import { verifyBitstringStatus } from '../bitstringStatusVerifier'
 import { extractPresentationCredentials, verifyW3cPresentationStatus } from '../w3cPresentationStatus'
 
@@ -5,7 +7,7 @@ jest.mock('../bitstringStatusVerifier', () => ({
   verifyBitstringStatus: jest.fn(),
 }))
 
-const verifyMock = verifyBitstringStatus as jest.Mock
+const verifyMock = verifyBitstringStatus as Mock<any>
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const agentContext = { config: { logger: { info: jest.fn() } } } as any
 const LIST = 'https://status.example/status-lists/list-1'

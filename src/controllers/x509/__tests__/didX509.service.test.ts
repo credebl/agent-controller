@@ -1,5 +1,6 @@
 import 'reflect-metadata'
 
+import type { Mock } from 'bun:test'
 import type { KeyObject } from 'node:crypto'
 
 import { Kms } from '@credo-ts/core'
@@ -142,7 +143,7 @@ describe('did:x509 import', () => {
     const { chain, leafPrivateKey } = await createChain()
     const did = 'did:x509:0:sha256:root::subject:CN:issuer.example.com'
     const { agent, didRecord, didRepository } = existingDidFixture(did)
-    ;(Kms.PublicJwk.fromPublicJwk as jest.Mock)
+    ;(Kms.PublicJwk.fromPublicJwk as Mock<any>)
       .mockReturnValueOnce({ getJwkThumbprint: () => new Uint8Array([1, 2, 3]) })
       .mockReturnValueOnce({ getJwkThumbprint: () => new Uint8Array([9, 9, 9]) })
 

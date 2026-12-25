@@ -33,7 +33,7 @@
     "clean": "rimraf -rf ./build",
     "compile": "tsoa spec-and-routes && tsc -p tsconfig.build.json",
     "prepublishOnly": "bun run build",
-    "test": "bun test --parallel src tests",
+    "test": "bun test --parallel --path-ignore-patterns 'e2e/**'",
     "test:oid4vci-v2": "node -r ts-node/register/transpile-only tests/oid4vci-v2.smoke.ts",
     "test:vc-jsonld": "node -r ts-node/register/transpile-only tests/v2-jsonld.smoke.ts",
     "test:v1-status-roundtrip": "node -r ts-node/register/transpile-only tests/v1-bitstring-roundtrip.smoke.ts",

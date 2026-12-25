@@ -12,10 +12,11 @@
     "lib": ["ES2021.Promise"],
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
-    "types": ["bun-types", "node"],
+    "types": ["bun-types", "bun-types/test-globals", "node"],
     "typeRoots": [
       "@types",
       "./node_modules/@types",
+      "./node_modules", // bun-types is not under @types
       "src/types" // Add your custom types directory
     ]
   },

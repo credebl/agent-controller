@@ -521,7 +521,7 @@ describe('applyDcqlSelection', () => {
 
     const result = applyDcqlSelection(queryResult, dcqlAutoSelection, { 'query-1': ['w3c-v2-di'] })
 
-    expect(result['query-1']).toEqual([
+    expect<unknown>(result['query-1']).toEqual([
       {
         claimFormat: ClaimFormat.DiVc,
         credentialRecord: expect.objectContaining({ id: 'w3c-v2-di' }),

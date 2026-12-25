@@ -268,7 +268,7 @@ describe('getCredentialBindingResolver', () => {
 
       const binding = await getCredentialBindingResolver({})(options)
 
-      expect(binding).toEqual({ method: 'jwk', keys: [{ keyId: 'new-key' }] })
+      expect<unknown>(binding).toEqual({ method: 'jwk', keys: [{ keyId: 'new-key' }] })
     })
 
     it('selects EdDSA instead of crashing on RS256 with only Askar registered (P-FK-01)', async () => {
@@ -356,7 +356,7 @@ describe('getCredentialBindingResolver', () => {
         credentialFormat: 'mso_mdoc',
       })
 
-      await expect(getCredentialBindingResolver({ signatureAlgorithm: 'ES256' })(options)).resolves.toEqual({
+      await expect<unknown>(getCredentialBindingResolver({ signatureAlgorithm: 'ES256' })(options)).resolves.toEqual({
         method: 'jwk',
         keys: [{ keyId: 'new-key' }],
       })

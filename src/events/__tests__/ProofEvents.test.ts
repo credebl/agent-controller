@@ -40,7 +40,7 @@ const createFixture = async () => {
     },
   }
   const getDedicatedFormatData = jest.fn().mockResolvedValue({ presentation: { dedicated: true } })
-  const on = jest.fn<void, [string, (event: DidCommProofStateChangedEvent) => Promise<void>]>()
+  const on = jest.fn<(event: string, listener: (event: DidCommProofStateChangedEvent) => Promise<void>) => void>()
   const agent = {
     events: { on },
     modules: { tenants, didcomm: { proofs: { getFormatData: getDedicatedFormatData } } },

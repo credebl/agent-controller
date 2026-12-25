@@ -1,3 +1,5 @@
+import type { Mock } from 'bun:test'
+
 import { JsonTransformer, Jwt, W3cJsonLdVerifiableCredential } from '@credo-ts/core'
 
 import { AgentController } from '../src/controllers/agent/AgentController'
@@ -72,9 +74,9 @@ const STATUS_OK = {
   statusPurpose: 'revocation',
 }
 
-const verifyBitstringMock = verifyBitstringStatus as jest.Mock
-const verifyV2Mock = verifyV2Credential as jest.Mock
-const fromSerializedJwtMock = Jwt.fromSerializedJwt as jest.Mock
+const verifyBitstringMock = verifyBitstringStatus as Mock<any>
+const verifyV2Mock = verifyV2Credential as Mock<any>
+const fromSerializedJwtMock = Jwt.fromSerializedJwt as Mock<any>
 
 function makeRequest() {
   return {
