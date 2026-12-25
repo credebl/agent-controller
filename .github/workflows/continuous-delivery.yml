@@ -1,8 +1,10 @@
 name: Continous Delivery
 
-# On every version tag (v*), build the image natively on an AMD64 and an ARM64
-# runner, smoke test each one, push per-architecture tags, and then publish one
-# multi-arch manifest under the release tags and `latest`.
+# On every version tag (v*), scan the tagged commit with CodeQL and evaluate the
+# results (docs/release-security-gate.md). Only if that gate passes, build the
+# image natively on an AMD64 and an ARM64 runner, smoke test each one, push
+# per-architecture tags, and then publish one multi-arch manifest under the
+# release tags and `latest`.
 #
 # Registry: GHCR (ghcr.io/<owner>/credo-controller), using the built-in GITHUB_TOKEN.
 
@@ -16,8 +18,43 @@ env:
   GHCR_IMAGE: ghcr.io/${{ github.repository_owner }}/credo-controller
 
 jobs:
+  codeql:
+    name: CodeQL
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  release-gate:
+    name: Release gate
+    runs-on: ubuntu-24.04
+    needs: codeql
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # The version in the packageManager field
+          bun-version-file: package.json
+
+      # No dependencies are installed: the evaluator only uses built-in modules
+      - name: Evaluate the CodeQL results of this commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/codeql-release-gate.ts --commit "$(git rev-parse HEAD)" --ref "$GITHUB_REF"
+
   build:
     name: Build, test and push (${{ matrix.arch }})
+    # Nothing is built or published unless the gate passed
+    needs: release-gate
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: true

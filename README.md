@@ -340,4 +340,4 @@ The prompt asks for the bump type and a summary. Write the summary for the peopl
 
 1. Changesets merged into `main` are collected by the **Version Packages** workflow into a pull request named `chore: version packages`. It bumps the version in `package.json` and prepends the entries to `CHANGELOG.md`.
 2. A maintainer reviews that pull request and merges it when the release is ready.
-3. A maintainer then pushes the `vX.Y.Z` tag for the merge commit. The tag starts the existing **Continuous Delivery** workflow, which builds and pushes the Docker image. The Changesets workflows never publish or tag anything.
+3. A maintainer then pushes the `vX.Y.Z` tag for the merge commit. The tag starts the existing **Continuous Delivery** workflow, which scans the tagged commit with CodeQL and, only if the [release security gate](docs/release-security-gate.md) passes, builds and pushes the Docker image. The Changesets workflows never publish or tag anything.
