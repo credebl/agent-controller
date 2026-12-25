@@ -39,7 +39,7 @@ Both architectures are built from the same commit in the same workflow run.
 
 ## How the images are built
 
-The workflow is [`continuous-delivery.yml`](../.github/workflows/continuous-delivery.yml). On a `v*` tag push:
+The workflow is [`continuous-delivery.yml`](../.github/workflows/continuous-delivery.yml). On a `v*` tag push, once the [release security gate](release-security-gate.md) has passed:
 
 1. AMD64 and ARM64 images are built on native runners (no QEMU emulation).
 2. Each image is smoke tested: the container starts and the native Askar library (`@openwallet-foundation/askar-nodejs`) is loaded.

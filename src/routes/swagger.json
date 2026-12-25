@@ -1960,6 +1960,15 @@
 						],
 						"type": "object"
 					},
+					"proofType": {
+						"type": "string",
+						"enum": [
+							"eddsa-jcs-2022",
+							"Ed25519Signature2018",
+							"Ed25519Signature2020"
+						],
+						"description": "Proof of a VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` credential: a W3C Data Integrity proof with the\n`eddsa-jcs-2022` cryptosuite (default), or a linked data signature `Ed25519Signature2018` or\n`Ed25519Signature2020`. All need an Ed25519 issuer key; `Ed25519Signature2020` also needs an\n`Ed25519VerificationKey2020` verification method (such as a `did:web` created with that type), which\n`Ed25519Signature2018` can't use.\nNot allowed for other formats or VCDM 1.1."
+					},
 					"statusListDetails": {
 						"properties": {
 							"listSize": {
@@ -2112,6 +2121,15 @@
 						],
 						"type": "object"
 					},
+					"proofType": {
+						"type": "string",
+						"enum": [
+							"eddsa-jcs-2022",
+							"Ed25519Signature2018",
+							"Ed25519Signature2020"
+						],
+						"description": "Proof of a VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` credential: a W3C Data Integrity proof with the\n`eddsa-jcs-2022` cryptosuite (default), or a linked data signature `Ed25519Signature2018` or\n`Ed25519Signature2020`. All need an Ed25519 issuer key; `Ed25519Signature2020` also needs an\n`Ed25519VerificationKey2020` verification method (such as a `did:web` created with that type), which\n`Ed25519Signature2018` can't use.\nNot allowed for other formats or VCDM 1.1."
+					},
 					"statusListDetails": {
 						"properties": {
 							"listSize": {
@@ -2209,6 +2227,15 @@
 							"method"
 						],
 						"type": "object"
+					},
+					"proofType": {
+						"type": "string",
+						"enum": [
+							"eddsa-jcs-2022",
+							"Ed25519Signature2018",
+							"Ed25519Signature2020"
+						],
+						"description": "Proof of a VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` credential: a W3C Data Integrity proof with the\n`eddsa-jcs-2022` cryptosuite (default), or a linked data signature `Ed25519Signature2018` or\n`Ed25519Signature2020`. All need an Ed25519 issuer key; `Ed25519Signature2020` also needs an\n`Ed25519VerificationKey2020` verification method (such as a `did:web` created with that type), which\n`Ed25519Signature2018` can't use.\nNot allowed for other formats or VCDM 1.1."
 					},
 					"statusListDetails": {
 						"properties": {
@@ -2458,6 +2485,87 @@
 				],
 				"type": "string"
 			},
+			"RevokedIssuanceSessionEntry": {
+				"properties": {
+					"credentialSupportedId": {
+						"type": "string",
+						"description": "Credential configuration recorded for this status list entry when the session was created. It labels the\nentry; the status list server confirms the update of the (listId, index) slot, not the credential."
+					},
+					"listId": {
+						"type": "string"
+					},
+					"index": {
+						"type": "number",
+						"format": "double"
+					},
+					"mechanism": {
+						"type": "string",
+						"enum": [
+							"bitstring",
+							"token"
+						]
+					}
+				},
+				"required": [
+					"listId",
+					"index",
+					"mechanism"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"RevokeIssuanceSessionResult": {
+				"properties": {
+					"message": {
+						"type": "string"
+					},
+					"revoked": {
+						"items": {
+							"$ref": "#/components/schemas/RevokedIssuanceSessionEntry"
+						},
+						"type": "array"
+					}
+				},
+				"required": [
+					"message",
+					"revoked"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"RevokeIssuanceSessionEntry": {
+				"properties": {
+					"listId": {
+						"type": "string",
+						"description": "Status list id of the credential to revoke, as stored in the session's StatusListInfo"
+					},
+					"index": {
+						"type": "number",
+						"format": "double",
+						"description": "Index of the credential in the status list (integer >= 0)"
+					}
+				},
+				"required": [
+					"listId",
+					"index"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"RevokeIssuanceSessionOptions": {
+				"properties": {
+					"entries": {
+						"items": {
+							"$ref": "#/components/schemas/RevokeIssuanceSessionEntry"
+						},
+						"type": "array",
+						"description": "Credentials to revoke, selected by (listId, index). When omitted, every credential\nof the session is revoked. When present it must be a non-empty array, and every\nentry must belong to the session. The server limits how many entries one request may\nselect (REVOKE_MAX_ENTRIES, 100 by default).",
+						"minItems": 1
+					}
+				},
+				"type": "object",
+				"additionalProperties": false
+			},
 			"SdJwtVcRecord": {
 				"$ref": "#/components/schemas/Record_string.unknown_"
 			},
@@ -2564,6 +2672,9 @@
 				"$ref": "#/components/schemas/Record_string.unknown_"
 			},
 			"W3cCredentialRecord": {
+				"$ref": "#/components/schemas/Record_string.unknown_"
+			},
+			"W3cV2CredentialRecord": {
 				"$ref": "#/components/schemas/Record_string.unknown_"
 			},
 			"GenericRecord": {
@@ -7947,21 +8058,13 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"properties": {
-										"message": {
-											"type": "string"
-										}
-									},
-									"required": [
-										"message"
-									],
-									"type": "object"
+									"$ref": "#/components/schemas/RevokeIssuanceSessionResult"
 								}
 							}
 						}
 					}
 				},
-				"description": "Revoke credentials in an issuance session by session ID",
+				"description": "Revoke credentials in an issuance session by session ID.\nWithout a body (or without `entries`) every credential of the session is revoked;\nwith `entries`, only the credentials matching the given (listId, index) pairs are revoked.",
 				"tags": [
 					"oid4vc issuance sessions"
 				],
@@ -7982,7 +8085,17 @@
 							"type": "string"
 						}
 					}
-				]
+				],
+				"requestBody": {
+					"required": false,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/RevokeIssuanceSessionOptions"
+							}
+						}
+					}
+				}
 			}
 		},
 		"/openid4vc/holder/sd-jwt-vcs": {
@@ -8169,6 +8282,9 @@
 												"anyOf": [
 													{
 														"$ref": "#/components/schemas/W3cCredentialRecord"
+													},
+													{
+														"$ref": "#/components/schemas/W3cV2CredentialRecord"
 													},
 													{
 														"$ref": "#/components/schemas/GenericRecord"

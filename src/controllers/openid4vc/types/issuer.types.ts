@@ -11,6 +11,15 @@ export interface OpenId4VciOfferCredentials {
     x5c?: string[]
     keyId?: string
   }
+  /**
+   * Proof of a VCDM 2.0 (`version: 'v2.0'`) `ldp_vc` credential: a W3C Data Integrity proof with the
+   * `eddsa-jcs-2022` cryptosuite (default), or a linked data signature `Ed25519Signature2018` or
+   * `Ed25519Signature2020`. All need an Ed25519 issuer key; `Ed25519Signature2020` also needs an
+   * `Ed25519VerificationKey2020` verification method (such as a `did:web` created with that type), which
+   * `Ed25519Signature2018` can't use.
+   * Not allowed for other formats or VCDM 1.1.
+   */
+  proofType?: 'eddsa-jcs-2022' | 'Ed25519Signature2018' | 'Ed25519Signature2020'
   statusListDetails?: {
     listId: string
     index: number
@@ -210,4 +219,38 @@ export interface UpdateIssuerRecordOptions {
   dpopSigningAlgValuesSupported?: string[]
   credentialConfigurationsSupported: Record<string, CredentialConfigurationSupportedWithFormats>
   batchCredentialIssuance?: BatchCredentialIssuanceOptions
+}
+
+export interface RevokeIssuanceSessionEntry {
+  /** Status list id of the credential to revoke, as stored in the session's StatusListInfo */
+  listId: string
+  /** Index of the credential in the status list (integer >= 0) */
+  index: number
+}
+
+export interface RevokeIssuanceSessionOptions {
+  /**
+   * Credentials to revoke, selected by (listId, index). When omitted, every credential
+   * of the session is revoked. When present it must be a non-empty array, and every
+   * entry must belong to the session. The server limits how many entries one request may
+   * select (REVOKE_MAX_ENTRIES, 100 by default).
+   * @minItems 1
+   */
+  entries?: RevokeIssuanceSessionEntry[]
+}
+
+export interface RevokedIssuanceSessionEntry {
+  /**
+   * Credential configuration recorded for this status list entry when the session was created. It labels the
+   * entry; the status list server confirms the update of the (listId, index) slot, not the credential.
+   */
+  credentialSupportedId?: string
+  listId: string
+  index: number
+  mechanism: 'bitstring' | 'token'
+}
+
+export interface RevokeIssuanceSessionResult {
+  message: string
+  revoked: RevokedIssuanceSessionEntry[]
 }

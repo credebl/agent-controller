@@ -295,14 +295,12 @@ function dcqlCredentialForRequest(credential: DcqlValidCredential): DcqlCredenti
   }
   if (record.type === 'W3cV2CredentialRecord') {
     const claimFormat = record.firstCredential.claimFormat
-    if (claimFormat === ClaimFormat.DiVc) {
-      throw new BadRequestError('W3C V2 Data Integrity credentials are not supported for DCQL selection')
-    }
     if (claimFormat === ClaimFormat.SdJwtW3cVc) {
       return { claimFormat, credentialRecord: record, ...selectiveDisclosure(credential) }
     }
     return {
-      claimFormat,
+      // Credo's types leave out di_vc (eddsa-jcs-2022), which its patched DcqlService does present
+      claimFormat: claimFormat as ClaimFormat.JwtW3cVc,
       credentialRecord: record,
       disclosedPayload: firstClaimSet(credential).output as JsonObject,
     }
