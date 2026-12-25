@@ -1,12 +1,12 @@
 # Stage 1: Builder. Bun installs dependencies (bun.lock) and the build runs through bun scripts;
 # the runtime stays on Node.js.
-FROM node:26.13.1 AS builder
+FROM node:26.15.1 AS builder
 
 WORKDIR /app
 
 # Bun is only a package manager here; the version matches packageManager in package.json and CI.
 # Copied from the official image so no npm install script runs to fetch the binary.
-COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5.0 /usr/local/bin/bun /usr/local/bin/bun
 
 # Install dependencies first so this layer is cached until the manifests change.
 # Dependency lifecycle scripts are skipped (--ignore-scripts); the patches and the three native
@@ -26,11 +26,11 @@ RUN bun run build
 # Stage 2: Production dependencies. A separate stage (not a second install in the builder) so the
 # install starts from a clean Bun cache: patch-package edits files in place, and a cache shared
 # with the first install would hand the already-patched files back and make the patches fail.
-FROM node:26.13.1 AS prod-deps
+FROM node:26.15.1 AS prod-deps
 
 WORKDIR /app
 
-COPY --from=oven/bun:1.4.5 /usr/local/bin/bun /usr/local/bin/bun
+COPY --from=oven/bun:1.5.0 /usr/local/bin/bun /usr/local/bin/bun
 
 COPY package.json bun.lock ./
 COPY patches ./patches
@@ -41,7 +41,7 @@ RUN node node_modules/@openwallet-foundation/askar-nodejs/scripts/install.js \
  && node node_modules/@hyperledger/anoncreds-nodejs/scripts/install.js
 
 # Stage 3: Production stage
-FROM node:26.13.1-slim
+FROM node:26.15.1-slim
 
 # Update system packages and install security updates
 RUN apt-get update && apt-get upgrade -y && \

@@ -1,5 +1,5 @@
 import type { DidResolutionResultProps } from '../types'
-import type { PolygonDidCreateOptions } from '@ayanworks/credo-polygon-w3c-module/build/dids/PolygonDidRegistrar.mjs'
+import type { PolygonDidCreateOptions } from '@ayanworks/credo-polygon-w3c-module'
 import type {
   DidDocument,
   DidDocumentKey,

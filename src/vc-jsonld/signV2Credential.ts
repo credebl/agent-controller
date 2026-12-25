@@ -72,7 +72,7 @@ export async function resolveSigningKey(
   agentContext: AgentContext,
   verificationMethod: string,
   documentLoader: JsonLdDocumentLoader,
-) {
+): Promise<ReturnType<typeof getPublicJwkFromVerificationMethod>> {
   return (await resolveSigningKeyWithType(agentContext, verificationMethod, documentLoader)).publicJwk
 }
 

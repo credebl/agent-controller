@@ -63,10 +63,10 @@ cd agent-controller
 
 #### Prerequisites
 
-- Node.js version **20 (LTS)** (tested and recommended)
-- [Bun](https://bun.sh) **1.4.5** as the package manager (`bun.lock` is the only lockfile). Bun is not the runtime: the app, jest and the Docker image still run on Node.js
+- Node.js version **26.15.1 (LTS)** (tested and recommended; used in CI and the Docker image)
+- [Bun](https://bun.sh) **1.5.0** as the package manager and build toolchain (`bun.lock` is the only lockfile). Bun is not the runtime: the app, jest and the Docker image still run on Node.js. `bun run validate` uses Bun's built-in `bun lint`, `bun check` and `bun fmt`
 
-> **Note**: Node.js 20 (LTS) is used in CI and is the recommended version. The Docker image builds and runs on Node.js 22, so newer LTS versions should also work, but thorough testing is recommended before using them.
+> **Note**: Node.js 26.15.1 (Lithium LTS) is used in CI and the Docker image, and is the recommended version. Newer LTS patch releases should also work, but thorough testing is recommended before using them.
 
 #### Steps
 
