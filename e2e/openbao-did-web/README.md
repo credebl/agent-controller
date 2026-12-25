@@ -6,7 +6,7 @@ Transit public key, and signatures are produced by the agent through OpenBao.
 
 They are local-only by design:
 
-- The default `bun run test` only runs `bun test src tests`, so the default unit-test command (and therefore CI) never
+- The default `bun run test` only runs `bun test --parallel src tests`, so the default unit-test command (and therefore CI) never
   discovers them.
 - The suite also skips itself unless `OPENBAO_INTEGRATION=1` is set. The `bun run test:integration` script sets it.
 
