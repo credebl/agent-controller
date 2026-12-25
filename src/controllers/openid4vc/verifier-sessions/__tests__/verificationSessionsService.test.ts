@@ -1,3 +1,5 @@
+import type { Mock } from 'bun:test'
+
 import { ConflictError } from '../../../../errors/errors'
 import { verifyBitstringStatus } from '../../../../utils/bitstringStatusVerifier'
 import { VerificationSessionsService } from '../verification-sessions.service'
@@ -31,7 +33,7 @@ jest.mock('../../../../utils/bitstringStatusVerifier', () => ({
   verifyBitstringStatus: jest.fn(),
 }))
 
-const verifyMock = verifyBitstringStatus as jest.Mock
+const verifyMock = verifyBitstringStatus as Mock<any>
 const service = new VerificationSessionsService()
 const REVOCATION_METADATA_KEY = 'bitstringStatus'
 

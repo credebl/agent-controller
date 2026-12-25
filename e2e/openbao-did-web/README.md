@@ -6,7 +6,7 @@ Transit public key, and signatures are produced by the agent through OpenBao.
 
 They are local-only by design:
 
-- `jest.config.base.ts` adds `e2e/` to `testPathIgnorePatterns`, so the default `bun run test` (and therefore CI) never
+- The default `bun run test` runs `bun test` with `e2e/` ignored, so the default unit-test command (and therefore CI) never
   discovers them.
 - The suite also skips itself unless `OPENBAO_INTEGRATION=1` is set. The `bun run test:integration` script sets it.
 

@@ -4,6 +4,8 @@ jest.mock('../openBao', () => ({
   openBaoBackendForJwk: jest.fn(),
 }))
 
+import type { Mock } from 'bun:test'
+
 import {
   ASKAR_KMS_BACKEND,
   NODE_KMS_BACKEND,
@@ -13,8 +15,8 @@ import {
 } from '../backend'
 import { openBaoBackendForCreate, openBaoBackendForJwk } from '../openBao'
 
-const mockOpenBaoCreate = openBaoBackendForCreate as jest.Mock
-const mockOpenBaoJwk = openBaoBackendForJwk as jest.Mock
+const mockOpenBaoCreate = openBaoBackendForCreate as Mock<any>
+const mockOpenBaoJwk = openBaoBackendForJwk as Mock<any>
 
 describe('KMS backend selection', () => {
   beforeEach(() => {

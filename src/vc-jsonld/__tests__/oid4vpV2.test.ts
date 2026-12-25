@@ -29,6 +29,8 @@ jest.mock('../v2Presentation', () => ({
   verifyV2Presentation: jest.fn(),
 }))
 
+import type { Mock } from 'bun:test'
+
 import { W3cV2CredentialService } from '@credo-ts/core'
 import { OpenId4VpVerifierService } from '@credo-ts/openid4vc'
 
@@ -37,7 +39,7 @@ import { verifyV2Presentation } from '../v2Presentation'
 
 type AnyFn = (...args: unknown[]) => unknown
 
-const verifyV2Mock = verifyV2Presentation as jest.Mock
+const verifyV2Mock = verifyV2Presentation as Mock<any>
 const verifierPrototype = OpenId4VpVerifierService.prototype as unknown as Record<string, AnyFn>
 const v2ServicePrototype = W3cV2CredentialService.prototype as unknown as Record<string, AnyFn>
 const credoVerifyPresentation = verifierPrototype.verifyPresentation

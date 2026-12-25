@@ -1,3 +1,6 @@
+import type { CreateIssuerOptions, UpdateIssuerRecordOptions } from '../types/issuer.types'
+import type { Request as Req } from 'express'
+
 import {
   Controller,
   Delete,
@@ -13,13 +16,11 @@ import {
   Request,
   Example,
 } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
 import { SCOPES } from '../../../enums'
 import ErrorHandlingService from '../../../errorHandlingService'
 import { OpenId4VcUpdateIssuerRecordOptionsExample } from '../examples/issuer.examples'
-import { CreateIssuerOptions, UpdateIssuerRecordOptions } from '../types/issuer.types'
 
 import { issuerService } from './issuer.service'
 

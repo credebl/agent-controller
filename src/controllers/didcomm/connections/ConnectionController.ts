@@ -1,14 +1,15 @@
+import type { RecordId } from '../../examples'
 import type { DidCommConnectionRecordProps } from '@credo-ts/didcomm'
+import type { Request as Req } from 'express'
 
 import { DidCommDidExchangeState } from '@credo-ts/didcomm'
 import { Controller, Delete, Example, Get, Path, Post, Query, Route, Tags, Security, Request } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
 import { SCOPES } from '../../../enums'
 import ErrorHandlingService from '../../../errorHandlingService'
 import { NotFoundError } from '../../../errors'
-import { ConnectionRecordExample, RecordId } from '../../examples'
+import { ConnectionRecordExample } from '../../examples'
 
 @Tags('DIDComm - Connections')
 @Route()

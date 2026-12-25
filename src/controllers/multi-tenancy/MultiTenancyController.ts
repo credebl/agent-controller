@@ -1,5 +1,7 @@
 import type { RestMultiTenantAgentModules } from '../../cliAgent'
+import type { CreateTenantOptions } from '../types'
 import type { TenantRecord } from '@credo-ts/tenants'
+import type { Request as Req } from 'express'
 
 import { Agent, JsonTransformer, injectable, RecordNotFoundError } from '@credo-ts/core'
 import {
@@ -13,15 +15,13 @@ import {
   Security,
   Request,
   Res,
-  TsoaResponse,
+  type TsoaResponse,
   Get,
 } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 import jwt from 'jsonwebtoken'
 
 import { AgentRole, SCOPES } from '../../enums'
 import ErrorHandlingService from '../../errorHandlingService'
-import { CreateTenantOptions } from '../types'
 
 @Tags('MultiTenancy')
 @Security('jwt', [SCOPES.MULTITENANT_BASE_AGENT])

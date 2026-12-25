@@ -6,15 +6,15 @@
 //   parseIndyCredentialDefinitionId,
 //   parseIndySchemaId,
 // } from '@credo-ts/anoncreds'
-// import { Request as Req } from 'express'
+// import type { Request as Req } from 'express'
 // import { Body, Controller, Post, Route, Tags, Security, Request } from '@tsoa/runtime'
 // import { injectable } from 'tsyringe'
 
 // import { CredentialEnum, EndorserMode, SCOPES } from '../../../enums'
 // import ErrorHandlingService from '../../../errorHandlingService'
 // import { BadRequestError } from '../../../errors'
-// import { AgentType } from '../../../types'
-// import { DidNymTransaction, EndorserTransaction, WriteTransaction } from '../../types'
+// import type { AgentType } from '../../../types'
+// import type { DidNymTransaction, EndorserTransaction, WriteTransaction } from '../../types'
 
 // @Tags('Anoncreds - EndorserTransaction')
 // @Route('/anoncreds/transactions')

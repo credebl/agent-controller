@@ -1,3 +1,4 @@
+import type { Mock } from 'bun:test'
 import type { JsonObject } from '@credo-ts/core'
 
 import { BadRequestError } from '../src/errors/errors'
@@ -50,8 +51,8 @@ const LIST_ID = 'list-1'
 const LIST_URL = 'https://status.example.com/status-lists/list-1'
 const ORIGINAL_ENV = { ...process.env }
 
-const fetchMock = fetchWithTimeout as jest.Mock
-const signV2Mock = signV2Credential as jest.Mock
+const fetchMock = fetchWithTimeout as Mock<any>
+const signV2Mock = signV2Credential as Mock<any>
 
 function response(body: unknown, status = 200, etag?: string): Response {
   return new Response(typeof body === 'string' ? body : JSON.stringify(body), {

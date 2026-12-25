@@ -1,3 +1,5 @@
+import type { Mock } from 'bun:test'
+
 import { CredentialController } from '../src/controllers/didcomm/credentials/CredentialController'
 import { checkAndCreateBitstringStatusList, revokeBitstringInStatusList } from '../src/utils/statusListService'
 
@@ -32,8 +34,8 @@ jest.mock('../src/utils/statusListService', () => ({
 }))
 
 const ISSUER_DID = 'did:web:issuer.example'
-const createMock = checkAndCreateBitstringStatusList as jest.Mock
-const revokeMock = revokeBitstringInStatusList as jest.Mock
+const createMock = checkAndCreateBitstringStatusList as Mock<any>
+const revokeMock = revokeBitstringInStatusList as Mock<any>
 
 const agent = {
   context: { contextCorrelationId: 'test' },

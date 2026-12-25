@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,6 +54,10 @@ describeLive('agent-controller without an Indy ledger', () => {
       throw new Error('build/ is missing: run `bun run build` (or `bun run test:no-indy`) first')
     }
 
+    // The agent is deployed on Node.js, but `process.execPath` is Bun under `bun test`, so `node` is named explicitly.
+    const runtime = execFileSync('node', ['-p', 'process.versions.bun ? "bun" : "node"'], { encoding: 'utf8' }).trim()
+    if (runtime !== 'node') throw new Error(`\`node\` on the PATH is ${runtime}, but the agent must run on Node.js`)
+
     workDir = mkdtempSync(join(tmpdir(), 'no-indy-ledger-'))
     const configPath = join(workDir, 'cliConfig.json')
     writeFileSync(
@@ -84,7 +88,7 @@ describeLive('agent-controller without an Indy ledger', () => {
 
     // A minimal environment on purpose: no BCOVRIN_TEST_GENESIS, and HOME points at the temp dir so the SQLite
     // wallet lands there and is removed afterwards.
-    agent = spawn(process.execPath, [join(repoRoot, 'bin', 'afj-rest.js'), 'start', '--config', configPath], {
+    agent = spawn('node', [join(repoRoot, 'bin', 'afj-rest.js'), 'start', '--config', configPath], {
       cwd: workDir,
       env: {
         PATH: process.env.PATH ?? '',

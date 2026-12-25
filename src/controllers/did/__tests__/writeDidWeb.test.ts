@@ -1,5 +1,6 @@
 import 'reflect-metadata'
 
+import type { Mock } from 'bun:test'
 import type { JsonWebKey } from 'node:crypto'
 
 jest.mock('../../../errorHandlingService', () => ({
@@ -125,8 +126,8 @@ const ed25519PrivateJwk = generateKeyPairSync('ed25519').privateKey.export({ for
 
 describe('DidController.writeDid for did:web with an encrypted key', () => {
   let controller: DidController
-  let kmsImportKey: jest.Mock
-  let didsImport: jest.Mock
+  let kmsImportKey: Mock<any>
+  let didsImport: Mock<any>
 
   beforeEach(() => {
     resetImportSessions()

@@ -7,17 +7,6 @@
       "credo-controller/*": ["src"]
     }
   },
-  "include": [
-    "./.eslintrc.js",
-    "./jest.config.ts",
-    "./jest.config.base.ts",
-    "./jest.integration.config.ts",
-    "types",
-    "tests",
-    "samples",
-    "src",
-    "bin",
-    "e2e"
-  ],
+  "include": ["./.eslintrc.js", "types", "tests", "samples", "src", "bin", "e2e"],
   "exclude": ["node_modules", "build"]
 }

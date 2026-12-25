@@ -1,9 +1,9 @@
 import type { SchemaMetadata } from '../types'
+import type { Request as Req } from 'express'
 
 import { generateSecp256k1KeyPair } from '@ayanworks/credo-polygon-w3c-module'
 import { DidOperation, DidOperationOptions } from '@ayanworks/credo-polygon-w3c-module'
 import { Route, Tags, Security, Controller, Post, Body, Get, Path, Request } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 import * as fs from 'fs'
 import { injectable } from 'tsyringe'
 

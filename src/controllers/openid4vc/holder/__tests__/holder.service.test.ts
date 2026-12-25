@@ -1,3 +1,5 @@
+import type { Mock } from 'bun:test'
+
 import {
   ClaimFormat,
   DcqlError,
@@ -70,7 +72,7 @@ jest.mock('../credentialBindingResolver', () => ({
 }))
 
 /** Resolves the VCDM 1.1 W3C repository to `findByQuery`, and the VCDM 2.0 one to `v2Records`. */
-const resolveRepositories = (findByQuery: jest.Mock, v2Records: unknown[] = []) =>
+const resolveRepositories = (findByQuery: Mock<any>, v2Records: unknown[] = []) =>
   jest.fn((token: unknown) =>
     token === W3cV2CredentialRepository
       ? { findByQuery: jest.fn().mockResolvedValue(v2Records), findById: jest.fn().mockResolvedValue(null) }
@@ -1239,7 +1241,7 @@ describe('HolderService VCDM 2.0 ldp_vc records', () => {
       pageSize: 10,
     })
     expect(degrees.data).toHaveLength(1)
-    const v2Repository = resolve.mock.results.find((result) => result.value.findById)?.value
+    const v2Repository: any = resolve.mock.results.find((result: any) => result.value.findById)?.value
     expect(v2Repository.findByQuery).toHaveBeenCalledWith(undefined, { types: 'Degree' })
 
     const byCredentialType: any = await new HolderService().getW3cCredentials(agentReq, {

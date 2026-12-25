@@ -1,3 +1,10 @@
+import type {
+  CreateAuthorizationRequest,
+  OpenId4VCDCQLVerificationSessionRecord,
+  OpenId4VcIssuerX5cOptions,
+} from '../types/verifier.types'
+import type { Request as Req } from 'express'
+
 import {
   JsonTransformer,
   Mdoc,
@@ -12,7 +19,6 @@ import {
   OpenId4VcVerificationSessionRepository,
   OpenId4VcVerificationSessionState,
 } from '@credo-ts/openid4vc'
-import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
 import { SignerMethod } from '../../../enums'
@@ -20,13 +26,7 @@ import { ConflictError } from '../../../errors/errors'
 import { verifyBitstringStatus } from '../../../utils/bitstringStatusVerifier'
 import { assertDcqlLdpVcTypeValuesExpanded } from '../../../utils/dcql'
 import { extractPresentationCredentials } from '../../../utils/w3cPresentationStatus'
-import {
-  CreateAuthorizationRequest,
-  OpenId4VCDCQLVerificationSessionRecord,
-  ClientIdPrefix,
-  OpenId4VcIssuerX5cOptions,
-  ResponseModeEnum,
-} from '../types/verifier.types'
+import { ResponseModeEnum, ClientIdPrefix } from '../types/verifier.types'
 
 const BITSTRING_STATUS_METADATA_KEY = 'bitstringStatus'
 

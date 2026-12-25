@@ -1,3 +1,5 @@
+import type { Mock } from 'bun:test'
+
 import { CredentialFormat, SignerMethod } from '../src/enums/enum'
 import { issuanceSessionService } from '../src/controllers/openid4vc/issuance-sessions/issuance-sessions.service'
 import {
@@ -36,10 +38,10 @@ const repository = {
   deleteById: jest.fn(),
 }
 
-const createBitstringMock = checkAndCreateBitstringStatusList as jest.Mock
-const createStatusMock = checkAndCreateStatusList as jest.Mock
-const revokeBitstringMock = revokeBitstringInStatusList as jest.Mock
-const revokeStatusMock = revokeCredentialInStatusList as jest.Mock
+const createBitstringMock = checkAndCreateBitstringStatusList as Mock<any>
+const createStatusMock = checkAndCreateStatusList as Mock<any>
+const revokeBitstringMock = revokeBitstringInStatusList as Mock<any>
+const revokeStatusMock = revokeCredentialInStatusList as Mock<any>
 
 function makeRequest() {
   const issuer = {

@@ -1,4 +1,12 @@
+import type { RecordId } from '../../examples'
+import type {
+  AcceptProofProposal,
+  CreateProofRequestOobOptions,
+  RequestProofOptions,
+  RequestProofProposalOptions,
+} from '../../types'
 import type { PeerDidNumAlgo2CreateOptions } from '@credo-ts/core'
+import type { Request as Req } from 'express'
 
 import { PeerDidNumAlgo, createPeerDidDocumentFromServices } from '@credo-ts/core'
 import {
@@ -8,20 +16,13 @@ import {
   DidCommRouting,
 } from '@credo-ts/didcomm'
 import { Body, Controller, Example, Get, Path, Post, Query, Route, Tags, Security, Request } from '@tsoa/runtime'
-import { Request as Req } from 'express'
 import { injectable } from 'tsyringe'
 
 import { SCOPES } from '../../../enums'
 import ErrorHandlingService from '../../../errorHandlingService'
 import { PurgeRecordType } from '../../../purge/PurgeTypes'
 import { SchedulePurge } from '../../../purge/decorators/SchedulePurge'
-import { ProofRecordExample, RecordId } from '../../examples'
-import {
-  AcceptProofProposal,
-  CreateProofRequestOobOptions,
-  RequestProofOptions,
-  RequestProofProposalOptions,
-} from '../../types'
+import { ProofRecordExample } from '../../examples'
 
 @Tags('DIDComm - Proofs')
 @Route('/didcomm/proofs')

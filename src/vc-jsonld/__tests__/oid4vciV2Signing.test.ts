@@ -1,3 +1,5 @@
+import type { Mock } from 'bun:test'
+
 import { ClaimFormat, JsonTransformer, W3cCredential, W3cV2Credential } from '@credo-ts/core'
 import { OpenId4VcIssuerService } from '@credo-ts/openid4vc'
 
@@ -34,7 +36,7 @@ jest.mock('../signV2Credential', () => ({
   signV2Credential: jest.fn(async () => ({ proof: { type: 'Ed25519Signature2018' } })),
 }))
 
-const signV2Mock = signV2Credential as jest.Mock
+const signV2Mock = signV2Credential as Mock<any>
 const agentContext = {} as any
 const VM = 'did:key:z6Mk#z6Mk'
 
