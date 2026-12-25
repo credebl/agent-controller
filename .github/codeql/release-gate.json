@@ -1,0 +1,8 @@
+{
+  "requiredCategories": ["/language:javascript-typescript", "/language:actions"],
+  "blockingSecuritySeverities": ["critical", "high"],
+  "blockingUnscoredLevels": ["error"],
+  "acceptedDismissalReasons": ["false positive", "used in tests", "mitigated"],
+  "requireDismissalComment": true,
+  "maxAnalysisAgeHours": 24
+}
