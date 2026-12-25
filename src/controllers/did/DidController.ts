@@ -1,8 +1,8 @@
 import type { AgentType } from '../../types'
 import type { Did } from '../examples'
-import type { DidResolutionResultProps } from '../types'
 import type {
   DidCreate,
+  DidResolutionResultProps,
   DidWebImportOptions,
   DidWebImportResponse,
   KeyImportSessionRequest,

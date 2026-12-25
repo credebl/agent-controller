@@ -1,13 +1,12 @@
 // import type { DidCommBasicMessageRecord, DidCommBasicMessageStorageProps } from '@credo-ts/didcomm'
 
-// import type { Request as Req } from 'express'
+// import { Request as Req } from 'express'
 // import { Body, Controller, Example, Get, Path, Post, Route, Tags, Security, Request } from '@tsoa/runtime'
 // import { injectable } from 'tsyringe'
 
 // import { SCOPES } from '../../../enums'
 // import ErrorHandlingService from '../../../errorHandlingService'
-// import type {RecordId} from '../../examples'
-import { BasicMessageRecordExample } from '../../examples'
+// import { BasicMessageRecordExample, RecordId } from '../../examples'
 
 // @Tags('DIDComm - Basic Messages')
 // @Route('/didcomm/basic-messages')

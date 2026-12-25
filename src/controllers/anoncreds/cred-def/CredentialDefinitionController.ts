@@ -1,6 +1,5 @@
 import type { RestAgentModules } from '../../../cliAgent'
-import type { SchemaId } from '../../examples'
-import type { CredentialDefinitionId } from '../../examples'
+import type { CredentialDefinitionId, SchemaId } from '../../examples'
 import type {
   CredentialDefinitionStates,
   GetCredentialDefinitionReturn,

@@ -1,7 +1,12 @@
-import type { OutOfBandInvitationProps, OutOfBandRecordWithInvitationProps } from '../../examples'
-import type { RecordId } from '../../examples'
-import type { RecipientKeyOption, CreateInvitationOptions, AgentMessageType } from '../../types'
-import type { AcceptInvitationConfig, ReceiveInvitationByUrlProps, ReceiveInvitationProps } from '../../types'
+import type { OutOfBandInvitationProps, OutOfBandRecordWithInvitationProps, RecordId } from '../../examples'
+import type {
+  AcceptInvitationConfig,
+  AgentMessageType,
+  CreateInvitationOptions,
+  ReceiveInvitationByUrlProps,
+  ReceiveInvitationProps,
+  RecipientKeyOption,
+} from '../../types'
 import type { PeerDidNumAlgo2CreateOptions } from '@credo-ts/core'
 import type { Request as Req } from 'express'
 
