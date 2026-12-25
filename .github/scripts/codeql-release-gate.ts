@@ -14,6 +14,8 @@ import { appendFileSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { parseArgs } from 'util'
 
+// Not an option: a release must not be able to bring its own policy
+const POLICY_FILE = join(__dirname, '..', 'codeql', 'release-gate.json')
 const SECURITY_SEVERITIES = ['critical', 'high', 'medium', 'low']
 const LEVELS = ['error', 'warning', 'note', 'none']
 const DISMISSAL_REASONS = ['false positive', "won't fix", 'used in tests', 'mitigated']
@@ -350,7 +352,6 @@ export function formatSummary(result: GateResult, policy: Policy, details = fals
 const USAGE = `Usage: bun .github/scripts/codeql-release-gate.ts --commit <full sha> [options]
   --ref <ref>      ref that was analysed (default refs/heads/main)
   --repo <o/r>     repository (default $GITHUB_REPOSITORY, else credebl/agent-controller)
-  --policy <file>  policy file (default .github/codeql/release-gate.json)
   --details        also print rule and location, never in GitHub Actions
 The token is read from GITHUB_TOKEN.
 `
@@ -363,14 +364,13 @@ export async function main(args: string[], env: NodeJS.ProcessEnv): Promise<numb
         commit: { type: 'string' },
         ref: { type: 'string', default: 'refs/heads/main' },
         repo: { type: 'string', default: env.GITHUB_REPOSITORY || 'credebl/agent-controller' },
-        policy: { type: 'string', default: join(__dirname, '..', 'codeql', 'release-gate.json') },
         details: { type: 'boolean', default: false },
       },
     })
     if (!values.commit) throw new GateError('--commit is required')
     if (values.details && env.GITHUB_ACTIONS) throw new GateError('--details is not allowed in GitHub Actions')
 
-    const policy = parsePolicy(readFileSync(String(values.policy), 'utf8'))
+    const policy = parsePolicy(readFileSync(POLICY_FILE, 'utf8'))
     const result = await runGate({
       repo: String(values.repo),
       commit: values.commit,

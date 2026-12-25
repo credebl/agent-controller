@@ -1,7 +1,6 @@
 import type { Policy } from '../.github/scripts/codeql-release-gate'
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
+import { readFileSync } from 'fs'
 import { join } from 'path'
 
 import {
@@ -362,22 +361,10 @@ describe('CodeQL release gate', () => {
       ['no commit', [], {}, /--commit is required/],
       ['an unknown option', ['--commit', COMMIT, '--force'], {}, /--force/],
       ['details in GitHub Actions', ['--commit', COMMIT, '--details'], { GITHUB_ACTIONS: 'true' }, /not allowed/],
-      ['a missing policy file', ['--commit', COMMIT, '--policy', '/does/not/exist'], {}, /ENOENT/],
+      ['another policy file', ['--commit', COMMIT, '--policy', 'other.json'], {}, /--policy/],
     ])('fails with %s', async (_, args, env, message) => {
       expect(await main(args, env as NodeJS.ProcessEnv)).toBe(2)
       expect(errors.join('')).toMatch(message)
-    })
-
-    test('fails with a broken policy file', async () => {
-      const directory = mkdtempSync(join(tmpdir(), 'release-gate-'))
-      try {
-        const file = join(directory, 'policy.json')
-        writeFileSync(file, '{}')
-        expect(await main(['--commit', COMMIT, '--policy', file], {} as NodeJS.ProcessEnv)).toBe(2)
-        expect(errors.join('')).toMatch(/^Policy/)
-      } finally {
-        rmSync(directory, { recursive: true })
-      }
     })
   })
 })
