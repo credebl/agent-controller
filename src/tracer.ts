@@ -18,6 +18,7 @@ import type { Logger } from '@opentelemetry/api-logs'
 import { LoggerProvider, BatchLogRecordProcessor } from '@opentelemetry/sdk-logs'
 import { DiagConsoleLogger, DiagLogLevel, diag } from '@opentelemetry/api'
 import dotenv from 'dotenv'
+import { buildOtlpMetricReaders, normalizeOtlpEndpoint, registerMemoryMetrics } from './memoryMetrics'
 dotenv.config()
 diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.INFO)
 
@@ -30,14 +31,14 @@ const resource = new resourceFromAttributes({
 const otelEnabled = process.env.OTEL_ENABLED === 'true'
 
 const traceExporter = new OTLPTraceExporter({
-  url: process.env.OTEL_TRACES_OTLP_ENDPOINT,
+  url: normalizeOtlpEndpoint(process.env.OTEL_TRACES_OTLP_ENDPOINT),
   headers: {
     Authorization: `Api-Key ${process.env.OTEL_HEADERS_KEY}`,
   },
 })
 
 const logExporter = new OTLPLogExporter({
-  url: process.env.OTEL_LOGS_OTLP_ENDPOINT,
+  url: normalizeOtlpEndpoint(process.env.OTEL_LOGS_OTLP_ENDPOINT),
   headers: {
     Authorization: `Api-Key ${process.env.OTEL_HEADERS_KEY}`,
   },
@@ -53,11 +54,18 @@ const logProvider = new LoggerProvider({
 export const otelLogger: Logger = logProvider.getLogger('credo-controller-logger')
 export const otelLoggerProviderInstance = logProvider
 
+// Only create the PeriodicExportingMetricReader when OTEL is enabled so the
+// SDK does not open background export timers or contact localhost:4318 when disabled.
+const metricReaders = buildOtlpMetricReaders(process.env)
+
 export const otelSDK = new NodeSDK({
   traceExporter,
+  metricReaders,
   resource,
   instrumentations: [new HttpInstrumentation(), new ExpressInstrumentation(), new NestInstrumentation()],
 })
+
+export { registerMemoryMetrics }
 
 if (typeof process?.on === 'function') {
   process.on('SIGTERM', () => {
