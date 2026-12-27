@@ -57,9 +57,13 @@ export function buildMetricHeaders(apiKey: string | undefined): Record<string, s
 
 export function buildOtlpMetricReaders(
   env: NodeJS.ProcessEnv = process.env,
-): sdkMetrics.PeriodicExportingMetricReader[] {
+): sdkMetrics.PeriodicExportingMetricReader[] | undefined {
   if (env.OTEL_ENABLED !== 'true') {
     return []
+  }
+  // Let the SDK handle an explicitly chosen exporter, such as none, console or prometheus
+  if (env.OTEL_METRICS_EXPORTER && env.OTEL_METRICS_EXPORTER !== 'otlp') {
+    return undefined
   }
 
   const url =
