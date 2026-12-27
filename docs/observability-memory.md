@@ -46,8 +46,9 @@ OTEL_HEADERS_KEY=<api-key>
 
 - `OTEL_METRICS_OTLP_ENDPOINT` sets the OTLP/HTTP metrics endpoint. If unset, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` is
   checked before falling back to the OpenTelemetry SDK default.
-- `OTEL_METRICS_EXPORT_INTERVAL_MS` controls how often metrics are exported (default `60000` ms). If unset,
-  `OTEL_METRIC_EXPORT_INTERVAL` is checked.
+- `OTEL_METRICS_EXPORT_INTERVAL_MS` controls how often metrics are exported over OTLP (default `60000` ms). If unset,
+  `OTEL_METRIC_EXPORT_INTERVAL` is checked. Neither applies to the `console` exporter, which always prints every 60
+  seconds.
 - `OTEL_HEADERS_KEY`, when set, sends `Authorization: Api-Key <value>` on metrics requests, but only to
   `OTEL_METRICS_OTLP_ENDPOINT`. For any other endpoint, set `OTEL_EXPORTER_OTLP_METRICS_HEADERS`. An `Authorization`
   header set there or in `OTEL_EXPORTER_OTLP_HEADERS` is kept instead of the key.
@@ -77,6 +78,14 @@ NODE_OPTIONS="--heapsnapshot-signal=SIGUSR2 --diagnostic-dir=/tmp/heapdumps" \
 
 In Kubernetes or Docker, mount a temporary `emptyDir` volume at `/tmp/heapdumps` with sufficient free space (at least
 2× the current heap size) and set `NODE_OPTIONS` in the pod or container environment.
+
+A new Docker named volume belongs to `root`, so the agent cannot write snapshots to it. Give it to `appuser` before
+starting the agent:
+
+```sh
+docker run --rm --user root -v heapdumps:/tmp/heapdumps --entrypoint sh <agent-image> \
+  -c 'chown appuser:appuser /tmp/heapdumps && chmod 700 /tmp/heapdumps'
+```
 
 ### 2. Trigger baseline and post-load snapshots
 
