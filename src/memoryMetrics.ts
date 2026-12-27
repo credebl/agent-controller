@@ -1,7 +1,7 @@
 import type { BatchObservableResult, Meter, ObservableGauge } from '@opentelemetry/api'
 
 import { metrics } from '@opentelemetry/api'
-import * as v8 from 'v8'
+import * as v8 from 'node:v8'
 
 export const MEMORY_METER_NAME = 'credo-controller-runtime'
 
@@ -27,8 +27,7 @@ export interface MemoryMetricsRegistration {
 let activeDefaultRegistration: MemoryMetricsRegistration | undefined
 
 export function normalizeOtlpEndpoint(rawValue: string | undefined): string | undefined {
-  const trimmed = rawValue?.trim()
-  return trimmed ? trimmed : undefined
+  return rawValue?.trim() || undefined
 }
 
 /**
@@ -56,7 +55,8 @@ export function applyMetricsEnv(env: NodeJS.ProcessEnv = process.env): void {
     /(^|,)\s*authorization\s*=/i.test(headers ?? ''),
   )
   if (apiKey && !hasAuthorization && URL.canParse(endpoint)) {
-    const authorization = `Authorization=${encodeURIComponent(`Api-Key ${apiKey}`)}`
+    const headerValue = encodeURIComponent(`Api-Key ${apiKey}`)
+    const authorization = `Authorization=${headerValue}`
     env.OTEL_EXPORTER_OTLP_METRICS_HEADERS = metricHeaders ? `${metricHeaders},${authorization}` : authorization
   }
 }

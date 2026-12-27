@@ -18,7 +18,7 @@ import type { Logger } from '@opentelemetry/api-logs'
 import { LoggerProvider, BatchLogRecordProcessor } from '@opentelemetry/sdk-logs'
 import { DiagConsoleLogger, DiagLogLevel, diag } from '@opentelemetry/api'
 import dotenv from 'dotenv'
-import { applyMetricsEnv, normalizeOtlpEndpoint, registerMemoryMetrics } from './memoryMetrics'
+import { applyMetricsEnv, normalizeOtlpEndpoint } from './memoryMetrics'
 dotenv.config()
 diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.INFO)
 
@@ -65,7 +65,7 @@ export const otelSDK = new NodeSDK({
   instrumentations: [new HttpInstrumentation(), new ExpressInstrumentation(), new NestInstrumentation()],
 })
 
-export { registerMemoryMetrics }
+export { registerMemoryMetrics } from './memoryMetrics'
 
 if (typeof process?.on === 'function') {
   process.on('SIGTERM', () => {
