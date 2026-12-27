@@ -292,15 +292,26 @@ export async function getX509CertsByUrl(): Promise<string[]> {
     throw new Error(`[getX509CertsByUrl] failed to fetch trust list: HTTP ${response.status}`)
   }
 
-  const data = await response.json()
+  const body = await response.text()
 
-  if (!Array.isArray(data) || data.length === 0) {
-    throw new Error('[getX509CertsByUrl] trust list is empty or invalid')
+  if (body.trim().length === 0) {
+    throw new Error(`[getX509CertsByUrl] trust list at TRUST_LIST_URL (${trustListUrl}) is empty`)
+  }
+
+  let data: unknown
+  try {
+    data = JSON.parse(body)
+  } catch {
+    throw new Error(`[getX509CertsByUrl] trust list at TRUST_LIST_URL (${trustListUrl}) is not valid JSON`)
+  }
+
+  if (!Array.isArray(data) || data.length === 0 || !data.every((entry): entry is string => typeof entry === 'string')) {
+    throw new Error(`[getX509CertsByUrl] trust list at TRUST_LIST_URL (${trustListUrl}) is empty or invalid`)
   }
 
   logger.info(`[getX509CertsByUrl] fetched certificates count: ${data.length}`)
 
-  return data as string[]
+  return data
 }
 
 function handlePresentationAuthorization(
