@@ -305,20 +305,23 @@ export async function getX509CertsByUrl(): Promise<string[]> {
   const trustList = `trust list at TRUST_LIST_URL (${redactTrustListUrl(trustListUrl)})`
   logger.info(`[getX509CertsByUrl] fetching ${trustList}`)
 
-  let response: Response
-  let body: string
-  try {
-    response = await fetch(trustListUrl)
-    body = await response.text()
-  } catch (error) {
-    // Only the error code: the message of a fetch error can contain the full URL
+  // Only the error code: the message of a fetch error can contain the full URL
+  const fetchError = (error: unknown) => {
     const code = (error as { cause?: { code?: string } }).cause?.code
-    throw new Error(`[getX509CertsByUrl] ${trustList} could not be fetched${code ? `: ${code}` : ''}`)
+    return new Error(`[getX509CertsByUrl] ${trustList} could not be fetched${code ? `: ${code}` : ''}`)
   }
+
+  const response = await fetch(trustListUrl).catch((error: unknown) => {
+    throw fetchError(error)
+  })
 
   if (!response.ok) {
     throw new Error(`[getX509CertsByUrl] ${trustList} could not be fetched: HTTP ${response.status}`)
   }
+
+  const body = await response.text().catch((error: unknown) => {
+    throw fetchError(error)
+  })
 
   if (body.trim().length === 0) {
     throw new Error(`[getX509CertsByUrl] ${trustList} is empty`)

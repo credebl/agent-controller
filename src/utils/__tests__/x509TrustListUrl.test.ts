@@ -95,6 +95,26 @@ describe('getX509CertsByUrl', () => {
     )
   })
 
+  it('reports an HTTP error without reading the response body', async () => {
+    const response = new Response('error page', { status: 503 })
+    globalThis.fetch = (async () => response) as unknown as typeof fetch
+
+    await expect(getX509CertsByUrl()).rejects.toThrow('could not be fetched: HTTP 503')
+    expect(response.bodyUsed).toBe(false)
+  })
+
+  it('names TRUST_LIST_URL when the connection drops while reading the body', async () => {
+    const response = new Response('[')
+    response.text = async () => {
+      throw new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } })
+    }
+    globalThis.fetch = (async () => response) as unknown as typeof fetch
+
+    await expect(getX509CertsByUrl()).rejects.toThrow(
+      `TRUST_LIST_URL (${TRUST_LIST_URL}) could not be fetched: UND_ERR_SOCKET`,
+    )
+  })
+
   it('names TRUST_LIST_URL and the error code when the server is unreachable', async () => {
     mockFetchFailure(new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } }))
 
