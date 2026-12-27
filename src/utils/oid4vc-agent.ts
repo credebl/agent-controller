@@ -280,27 +280,71 @@ export async function getX509CertsByClientToken(
   return certificateChain.map((cert) => cert.toString('pem'))
 }
 
+/**
+ * Returns the trust list URL without credentials, query string and fragment. Trust list errors are saved on the
+ * verification session and returned by the API, so they must not contain a token that is part of the URL.
+ */
+function redactTrustListUrl(trustListUrl: string): string {
+  let url: URL
+  try {
+    url = new URL(trustListUrl)
+  } catch {
+    throw new Error('[getX509CertsByUrl] TRUST_LIST_URL is not a valid URL')
+  }
+  url.username = ''
+  url.password = ''
+  url.search = ''
+  url.hash = ''
+  return url.toString()
+}
+
 export async function getX509CertsByUrl(): Promise<string[]> {
   const trustListUrl = process.env.TRUST_LIST_URL
   if (!trustListUrl) throw new Error('[getX509CertsByUrl] TRUST_LIST_URL is not configured')
 
-  logger.info(`[getX509CertsByUrl] fetching trust list from: ${trustListUrl}`)
+  const trustList = `trust list at TRUST_LIST_URL (${redactTrustListUrl(trustListUrl)})`
+  logger.info(`[getX509CertsByUrl] fetching ${trustList}`)
 
-  const response = await fetch(trustListUrl)
-
-  if (!response.ok) {
-    throw new Error(`[getX509CertsByUrl] failed to fetch trust list: HTTP ${response.status}`)
+  // Only the error code: the message of a fetch error can contain the full URL
+  const fetchError = (error: unknown) => {
+    const code = (error as { cause?: { code?: string } }).cause?.code
+    return new Error(`[getX509CertsByUrl] ${trustList} could not be fetched${code ? `: ${code}` : ''}`)
   }
 
-  const data = await response.json()
+  const response = await fetch(trustListUrl).catch((error: unknown) => {
+    throw fetchError(error)
+  })
 
-  if (!Array.isArray(data) || data.length === 0) {
-    throw new Error('[getX509CertsByUrl] trust list is empty or invalid')
+  if (!response.ok) {
+    throw new Error(`[getX509CertsByUrl] ${trustList} could not be fetched: HTTP ${response.status}`)
+  }
+
+  const body = await response.text().catch((error: unknown) => {
+    throw fetchError(error)
+  })
+
+  if (body.trim().length === 0) {
+    throw new Error(`[getX509CertsByUrl] ${trustList} is empty`)
+  }
+
+  let data: unknown
+  try {
+    data = JSON.parse(body)
+  } catch {
+    throw new Error(`[getX509CertsByUrl] ${trustList} is not valid JSON`)
+  }
+
+  if (!Array.isArray(data) || !data.every((entry): entry is string => typeof entry === 'string')) {
+    throw new Error(`[getX509CertsByUrl] ${trustList} is not a JSON array of certificate strings`)
+  }
+
+  if (data.length === 0) {
+    throw new Error(`[getX509CertsByUrl] ${trustList} is empty`)
   }
 
   logger.info(`[getX509CertsByUrl] fetched certificates count: ${data.length}`)
 
-  return data as string[]
+  return data
 }
 
 function handlePresentationAuthorization(
