@@ -71,7 +71,7 @@ export function buildOtlpMetricReaders(
     normalizeOtlpEndpoint(env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT)
   const headers = buildMetricHeaders(env.OTEL_HEADERS_KEY)
   const exportIntervalMillis = parseMetricsExportIntervalMs(
-    env.OTEL_METRICS_EXPORT_INTERVAL_MS ?? env.OTEL_METRIC_EXPORT_INTERVAL,
+    env.OTEL_METRICS_EXPORT_INTERVAL_MS || env.OTEL_METRIC_EXPORT_INTERVAL,
   )
 
   const exporter = new OTLPMetricExporter({
