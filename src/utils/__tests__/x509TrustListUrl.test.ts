@@ -62,7 +62,7 @@ describe('getX509CertsByUrl', () => {
   it('names TRUST_LIST_URL when the trust list is not an array', async () => {
     mockFetch(200, JSON.stringify({ certificates: [] }))
 
-    await expect(getX509CertsByUrl()).rejects.toThrow(new RegExp(`TRUST_LIST_URL.*${TRUST_LIST_URL}.*empty or invalid`))
+    await expect(getX509CertsByUrl()).rejects.toThrow(`TRUST_LIST_URL (${TRUST_LIST_URL}) is empty or invalid`)
   })
 
   it('names TRUST_LIST_URL when the trust list array is empty', async () => {
