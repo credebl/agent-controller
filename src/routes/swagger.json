@@ -4507,7 +4507,7 @@
 				"additionalProperties": false
 			},
 			"VerifyCredentialResponse": {
-				"description": "Verification response returned by `POST /agent/credential/verify`.",
+				"description": "Verification response returned by `POST /agent/credential/verify` for a W3C credential.",
 				"properties": {
 					"isValid": {
 						"type": "boolean"
@@ -4526,6 +4526,51 @@
 				],
 				"type": "object",
 				"additionalProperties": {}
+			},
+			"SdJwtVcVerifyResponse": {
+				"properties": {
+					"isValid": {
+						"type": "boolean"
+					},
+					"verified": {
+						"type": "boolean"
+					},
+					"keyBinding": {
+						"properties": {
+							"verified": {
+								"type": "boolean"
+							},
+							"present": {
+								"type": "boolean"
+							}
+						},
+						"required": [
+							"verified",
+							"present"
+						],
+						"type": "object",
+						"description": "`present`: the SD-JWT carries a KB-JWT. `verified`: it was checked against the given audience and nonce."
+					},
+					"header": {
+						"$ref": "#/components/schemas/Record_string.unknown_",
+						"description": "Only set when valid"
+					},
+					"claims": {
+						"$ref": "#/components/schemas/Record_string.unknown_",
+						"description": "Disclosed claims; only set when valid"
+					},
+					"error": {
+						"type": "string",
+						"description": "Only set when invalid"
+					}
+				},
+				"required": [
+					"isValid",
+					"verified",
+					"keyBinding"
+				],
+				"type": "object",
+				"additionalProperties": false
 			},
 			"AnonCredsW3cCredentialProofOptions": {
 				"properties": {
@@ -4879,6 +4924,54 @@
 				"required": [
 					"credential",
 					"proof"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"SdJwtVcVerifyCredentialOptions": {
+				"description": "Body of `POST /agent/credential/verify` for an SD-JWT VC.",
+				"properties": {
+					"credential": {
+						"type": "string",
+						"description": "The compact SD-JWT VC, e.g. `eyJ...~WyJ...~`"
+					},
+					"keyBinding": {
+						"properties": {
+							"nonce": {
+								"type": "string"
+							},
+							"audience": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"nonce",
+							"audience"
+						],
+						"type": "object",
+						"description": "Set to also verify the Key Binding JWT. The caller issues the nonce and must reject its reuse."
+					},
+					"requiredClaimKeys": {
+						"items": {
+							"type": "string"
+						},
+						"type": "array",
+						"description": "Claims that must be disclosed for verification to succeed"
+					},
+					"trustedIssuers": {
+						"items": {
+							"$ref": "#/components/schemas/TrustedIssuerDidOption"
+						},
+						"type": "array",
+						"description": "Issuer DIDs to accept. An empty list trusts no issuer."
+					},
+					"verifyCredentialStatus": {
+						"type": "boolean",
+						"description": "Set to `false` to skip the status list check"
+					}
+				},
+				"required": [
+					"credential"
 				],
 				"type": "object",
 				"additionalProperties": false
@@ -11089,12 +11182,20 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/VerifyCredentialResponse"
+									"anyOf": [
+										{
+											"$ref": "#/components/schemas/VerifyCredentialResponse"
+										},
+										{
+											"$ref": "#/components/schemas/SdJwtVcVerifyResponse"
+										}
+									]
 								}
 							}
 						}
 					}
 				},
+				"description": "Verify a W3C credential (JSON-LD or JWT) or an SD-JWT VC, without an exchange protocol",
 				"tags": [
 					"Agent"
 				],
@@ -11115,6 +11216,9 @@
 								"anyOf": [
 									{
 										"$ref": "#/components/schemas/SafeW3cJsonLdVerifyCredentialOptions"
+									},
+									{
+										"$ref": "#/components/schemas/SdJwtVcVerifyCredentialOptions"
 									},
 									{}
 								]

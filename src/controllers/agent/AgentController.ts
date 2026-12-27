@@ -3,6 +3,8 @@ import type {
   AgentToken,
   SafeW3cJsonLdVerifyCredentialOptions,
   VerifyCredentialResponse,
+  SdJwtVcVerifyCredentialOptions,
+  SdJwtVcVerifyResponse,
   CustomW3cJsonLdSignCredentialOptions,
   SignDataOptions,
   VerifyDataOptions,
@@ -33,6 +35,7 @@ import ErrorHandlingService from '../../errorHandlingService'
 import { BadRequestError } from '../../errors/errors'
 import { verifyBitstringStatus } from '../../utils/bitstringStatusVerifier'
 import { ALGORITHM_MAP } from '../../utils/constant'
+import { isSdJwtCredential, verifySdJwtVcCredential } from '../../utils/sdJwtVcVerifier'
 import { CREDENTIALS_V2_CONTEXT_URL } from '../../vc-jsonld/constants'
 import { hasDataIntegrityProof } from '../../vc-jsonld/ldpV2Record'
 import { verifyV2Credential } from '../../vc-jsonld/verifyV2Credential'
@@ -252,16 +255,23 @@ export class AgentController extends Controller {
     return kmsKeyId
   }
 
+  /**
+   * Verify a W3C credential (JSON-LD or JWT) or an SD-JWT VC, without an exchange protocol
+   */
   @Security('jwt', [SCOPES.TENANT_AGENT, SCOPES.DEDICATED_AGENT])
   @Post('/credential/verify')
   public async verifyCredential(
     @Request() request: Req,
-    @Body() credentialToVerify: SafeW3cJsonLdVerifyCredentialOptions | any,
-  ): Promise<VerifyCredentialResponse> {
+    @Body() credentialToVerify: SafeW3cJsonLdVerifyCredentialOptions | SdJwtVcVerifyCredentialOptions | any,
+  ): Promise<VerifyCredentialResponse | SdJwtVcVerifyResponse> {
     try {
       const { credential, ...credentialOptions } = credentialToVerify ?? {}
       if (!credential) {
         throw new BadRequestError('Missing "credential" to verify.')
+      }
+
+      if (isSdJwtCredential(credential)) {
+        return await verifySdJwtVcCredential(request.agent.context, request.agent.sdJwtVc, credentialToVerify)
       }
 
       const isV2 = this.isVcdm2Credential(credential)
