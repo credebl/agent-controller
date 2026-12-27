@@ -1,11 +1,8 @@
 import type { BatchObservableResult, Meter, ObservableGauge } from '@opentelemetry/api'
 
 import { metrics } from '@opentelemetry/api'
-import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
-import { metrics as sdkMetrics } from '@opentelemetry/sdk-node'
 import * as v8 from 'v8'
 
-export const DEFAULT_METRICS_EXPORT_INTERVAL_MS = 60_000
 export const MEMORY_METER_NAME = 'credo-controller-runtime'
 
 export const MEMORY_METRIC_NAMES = {
@@ -29,62 +26,39 @@ export interface MemoryMetricsRegistration {
 
 let activeDefaultRegistration: MemoryMetricsRegistration | undefined
 
-export function parseMetricsExportIntervalMs(rawValue: string | undefined): number {
-  if (!rawValue) {
-    return DEFAULT_METRICS_EXPORT_INTERVAL_MS
-  }
-  const parsed = Number.parseInt(rawValue, 10)
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return DEFAULT_METRICS_EXPORT_INTERVAL_MS
-  }
-  return parsed
-}
-
 export function normalizeOtlpEndpoint(rawValue: string | undefined): string | undefined {
   const trimmed = rawValue?.trim()
   return trimmed ? trimmed : undefined
 }
 
-export function buildMetricHeaders(apiKey: string | undefined): Record<string, string> | undefined {
-  const trimmed = apiKey?.trim()
-  if (!trimmed) {
-    return undefined
-  }
-  return {
-    Authorization: `Api-Key ${trimmed}`,
-  }
-}
-
-export function buildOtlpMetricReaders(
-  env: NodeJS.ProcessEnv = process.env,
-): sdkMetrics.PeriodicExportingMetricReader[] | undefined {
-  if (env.OTEL_ENABLED !== 'true') {
-    return []
-  }
-  // Let the SDK handle an explicitly chosen exporter, such as none, console or prometheus
-  if (env.OTEL_METRICS_EXPORTER && env.OTEL_METRICS_EXPORTER !== 'otlp') {
-    return undefined
+/**
+ * Maps this application's metrics settings onto the standard OpenTelemetry variables. The SDK then builds the metric
+ * readers itself, so exporter lists such as `otlp,console` and the OTLP protocol settings keep working.
+ * Must run before `NodeSDK` is constructed.
+ */
+export function applyMetricsEnv(env: NodeJS.ProcessEnv = process.env): void {
+  const interval = env.OTEL_METRICS_EXPORT_INTERVAL_MS?.trim()
+  if (interval) {
+    env.OTEL_METRIC_EXPORT_INTERVAL = interval
   }
 
-  const url =
-    normalizeOtlpEndpoint(env.OTEL_METRICS_OTLP_ENDPOINT) ??
-    normalizeOtlpEndpoint(env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT)
-  const headers = buildMetricHeaders(env.OTEL_HEADERS_KEY)
-  const exportIntervalMillis = parseMetricsExportIntervalMs(
-    env.OTEL_METRICS_EXPORT_INTERVAL_MS || env.OTEL_METRIC_EXPORT_INTERVAL,
+  const endpoint = normalizeOtlpEndpoint(env.OTEL_METRICS_OTLP_ENDPOINT)
+  if (!endpoint) {
+    return
+  }
+  env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT = endpoint
+
+  // The key is only sent to an endpoint set for this application. The SDK replaces an invalid URL with its default
+  // endpoint, which must not receive the key. Existing metrics credentials are kept.
+  const apiKey = env.OTEL_HEADERS_KEY?.trim()
+  const metricHeaders = env.OTEL_EXPORTER_OTLP_METRICS_HEADERS?.trim()
+  const hasAuthorization = [metricHeaders, env.OTEL_EXPORTER_OTLP_HEADERS].some((headers) =>
+    /(^|,)\s*authorization\s*=/i.test(headers ?? ''),
   )
-
-  const exporter = new OTLPMetricExporter({
-    ...(url ? { url } : {}),
-    ...(headers ? { headers } : {}),
-  })
-
-  return [
-    new sdkMetrics.PeriodicExportingMetricReader({
-      exporter,
-      exportIntervalMillis,
-    }),
-  ]
+  if (apiKey && !hasAuthorization && URL.canParse(endpoint)) {
+    const authorization = `Authorization=${encodeURIComponent(`Api-Key ${apiKey}`)}`
+    env.OTEL_EXPORTER_OTLP_METRICS_HEADERS = metricHeaders ? `${metricHeaders},${authorization}` : authorization
+  }
 }
 
 export function registerMemoryMetrics(options: MemoryMetricsOptions = {}): MemoryMetricsRegistration {

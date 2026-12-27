@@ -30,8 +30,8 @@ All memory instruments are collected together in a single batch observation per 
 
 ## Configuration
 
-Metrics export is disabled unless `OTEL_ENABLED=true`. When disabled, no `PeriodicExportingMetricReader` is created and
-no background OTLP requests are sent.
+Metrics export is disabled unless `OTEL_ENABLED=true`. When disabled, no metric readers are created and no
+background OTLP requests are sent.
 
 ```sh
 OTEL_ENABLED=true
@@ -48,7 +48,13 @@ OTEL_HEADERS_KEY=<api-key>
   checked before falling back to the OpenTelemetry SDK default.
 - `OTEL_METRICS_EXPORT_INTERVAL_MS` controls how often metrics are exported (default `60000` ms). If unset,
   `OTEL_METRIC_EXPORT_INTERVAL` is checked.
-- `OTEL_HEADERS_KEY`, when set, sends `Authorization: Api-Key <value>` on metrics requests, matching traces and logs.
+- `OTEL_HEADERS_KEY`, when set, sends `Authorization: Api-Key <value>` on metrics requests, but only to
+  `OTEL_METRICS_OTLP_ENDPOINT`. For any other endpoint, set `OTEL_EXPORTER_OTLP_METRICS_HEADERS`. An `Authorization`
+  header set there or in `OTEL_EXPORTER_OTLP_HEADERS` is kept instead of the key.
+- `OTEL_METRICS_EXPORTER` selects the exporters: `otlp` (default), `console`, `prometheus`, a list such as
+  `otlp,console`, or `none` to turn metrics off.
+- `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL` or `OTEL_EXPORTER_OTLP_PROTOCOL` selects `http/protobuf` (default), `http/json`
+  or `grpc`.
 
 ## Capturing a Heap Snapshot on a Running Agent
 

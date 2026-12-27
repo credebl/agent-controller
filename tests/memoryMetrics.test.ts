@@ -1,12 +1,9 @@
 import { metrics as sdkMetrics } from '@opentelemetry/sdk-node'
 
 import {
-  buildMetricHeaders,
-  buildOtlpMetricReaders,
-  DEFAULT_METRICS_EXPORT_INTERVAL_MS,
+  applyMetricsEnv,
   MEMORY_METRIC_NAMES,
   normalizeOtlpEndpoint,
-  parseMetricsExportIntervalMs,
   registerMemoryMetrics,
 } from '../src/memoryMetrics'
 
@@ -101,52 +98,69 @@ describe('memoryMetrics', () => {
     await provider.shutdown()
   })
 
-  test('returns no metric readers when OTEL_ENABLED is not true', () => {
-    expect(buildOtlpMetricReaders({})).toEqual([])
-    expect(buildOtlpMetricReaders({ OTEL_ENABLED: 'false' })).toEqual([])
-  })
-
-  test('builds a PeriodicExportingMetricReader when OTEL_ENABLED is true', async () => {
-    const readers = buildOtlpMetricReaders({
-      OTEL_ENABLED: 'true',
-      OTEL_METRICS_OTLP_ENDPOINT: 'http://127.0.0.1:4318/v1/metrics',
+  test('maps the metrics endpoint, API key and interval onto the standard OpenTelemetry variables', () => {
+    const env: NodeJS.ProcessEnv = {
+      OTEL_METRICS_EXPORTER: 'otlp,console',
+      OTEL_METRICS_OTLP_ENDPOINT: ' https://otel.example/v1/metrics ',
       OTEL_METRICS_EXPORT_INTERVAL_MS: '15000',
-      OTEL_HEADERS_KEY: 'secret-token',
-    })
+      OTEL_METRIC_EXPORT_INTERVAL: '30000',
+      OTEL_HEADERS_KEY: 'test,key=1',
+    }
+    applyMetricsEnv(env)
 
-    expect(readers).toHaveLength(1)
-    expect(readers[0]).toBeInstanceOf(sdkMetrics.PeriodicExportingMetricReader)
-
-    await Promise.all(readers.map((reader) => reader.shutdown()))
+    expect(env.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT).toBe('https://otel.example/v1/metrics')
+    expect(env.OTEL_EXPORTER_OTLP_METRICS_HEADERS).toBe('Authorization=Api-Key%20test%2Ckey%3D1')
+    expect(env.OTEL_METRIC_EXPORT_INTERVAL).toBe('15000')
+    // The SDK handles the exporter list, including none, console and prometheus
+    expect(env.OTEL_METRICS_EXPORTER).toBe('otlp,console')
   })
 
-  test('parses export interval and API key headers safely', () => {
-    expect(parseMetricsExportIntervalMs(undefined)).toBe(DEFAULT_METRICS_EXPORT_INTERVAL_MS)
-    expect(parseMetricsExportIntervalMs('')).toBe(DEFAULT_METRICS_EXPORT_INTERVAL_MS)
-    expect(parseMetricsExportIntervalMs('0')).toBe(DEFAULT_METRICS_EXPORT_INTERVAL_MS)
-    expect(parseMetricsExportIntervalMs('-500')).toBe(DEFAULT_METRICS_EXPORT_INTERVAL_MS)
-    expect(parseMetricsExportIntervalMs('abc')).toBe(DEFAULT_METRICS_EXPORT_INTERVAL_MS)
-    expect(parseMetricsExportIntervalMs('30000')).toBe(30_000)
+  test('leaves the standard variables alone when the application settings are blank', () => {
+    const env: NodeJS.ProcessEnv = {
+      OTEL_METRICS_OTLP_ENDPOINT: '   ',
+      OTEL_METRICS_EXPORT_INTERVAL_MS: '',
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: 'https://standard.example/v1/metrics',
+      OTEL_METRIC_EXPORT_INTERVAL: '30000',
+    }
+    const before = { ...env }
+    applyMetricsEnv(env)
 
-    expect(buildMetricHeaders(undefined)).toBeUndefined()
-    expect(buildMetricHeaders('')).toBeUndefined()
-    expect(buildMetricHeaders('   ')).toBeUndefined()
-    expect(buildMetricHeaders('abc123')).toEqual({ Authorization: 'Api-Key abc123' })
+    expect(env).toEqual(before)
+  })
 
+  test('sends the API key only to a valid endpoint set for this application', () => {
+    const endpoints = [
+      {},
+      { OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: 'https://standard.example/v1/metrics' },
+      { OTEL_METRICS_OTLP_ENDPOINT: 'not a url' },
+    ]
+    for (const endpoint of endpoints) {
+      const env: NodeJS.ProcessEnv = { ...endpoint, OTEL_HEADERS_KEY: 'test-key' }
+      applyMetricsEnv(env)
+      expect(env.OTEL_EXPORTER_OTLP_METRICS_HEADERS).toBeUndefined()
+    }
+  })
+
+  test('keeps existing metrics headers and credentials', () => {
+    const base = { OTEL_METRICS_OTLP_ENDPOINT: 'https://otel.example/v1/metrics', OTEL_HEADERS_KEY: 'test-key' }
+
+    const extra: NodeJS.ProcessEnv = { ...base, OTEL_EXPORTER_OTLP_METRICS_HEADERS: 'x-tenant=a' }
+    applyMetricsEnv(extra)
+    expect(extra.OTEL_EXPORTER_OTLP_METRICS_HEADERS).toBe('x-tenant=a,Authorization=Api-Key%20test-key')
+
+    const specific: NodeJS.ProcessEnv = { ...base, OTEL_EXPORTER_OTLP_METRICS_HEADERS: 'x-tenant=a, authorization=own' }
+    applyMetricsEnv(specific)
+    expect(specific.OTEL_EXPORTER_OTLP_METRICS_HEADERS).toBe('x-tenant=a, authorization=own')
+
+    const generic: NodeJS.ProcessEnv = { ...base, OTEL_EXPORTER_OTLP_HEADERS: 'Authorization=own' }
+    applyMetricsEnv(generic)
+    expect(generic.OTEL_EXPORTER_OTLP_METRICS_HEADERS).toBeUndefined()
+  })
+
+  test('treats blank OTLP endpoints as unset', () => {
     expect(normalizeOtlpEndpoint(undefined)).toBeUndefined()
     expect(normalizeOtlpEndpoint('')).toBeUndefined()
     expect(normalizeOtlpEndpoint('   ')).toBeUndefined()
     expect(normalizeOtlpEndpoint(' https://otel.example/v1/metrics ')).toBe('https://otel.example/v1/metrics')
-  })
-
-  test('ignores blank OTLP endpoint strings without throwing', async () => {
-    const readers = buildOtlpMetricReaders({
-      OTEL_ENABLED: 'true',
-      OTEL_METRICS_OTLP_ENDPOINT: '   ',
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: '',
-    })
-
-    expect(readers).toHaveLength(1)
-    await Promise.all(readers.map((reader) => reader.shutdown()))
   })
 })
