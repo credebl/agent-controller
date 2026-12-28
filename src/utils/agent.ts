@@ -30,6 +30,7 @@ import { askar } from '@openwallet-foundation/askar-nodejs'
 
 import { getIndyModules, resolveIndyNetworks } from './indyLedger'
 import { TsLogger } from './logger'
+import { guardStatusListFetches } from './statusListFetchPolicy'
 
 export const setupAgent = async ({
   endpoints,
@@ -126,7 +127,7 @@ export const setupAgent = async ({
         serverUrl: process.env.SERVER_URL as string,
       }),
     },
-    dependencies: agentDependencies,
+    dependencies: { ...agentDependencies, fetch: guardStatusListFetches(agentDependencies.fetch) },
   })
 
   const httpInbound = new DidCommHttpInboundTransport({

@@ -123,6 +123,11 @@ function getAllowedOrigins(options: BitstringStatusVerificationOptions): string[
   return normalizeOrigins(configured)
 }
 
+/** Origins this deployment allows status lists to be fetched from */
+export function getAllowedStatusListOrigins(): string[] {
+  return getAllowedOrigins({})
+}
+
 function failure(error: string, extra: Details = {}): BitstringStatusVerificationResult {
   return {
     checked: true,

@@ -28,7 +28,12 @@ export function assert(condition: unknown, message: string): void {
   console.log(`  ok - ${message}`)
 }
 
-export function createSmokeAgent(options: { label: string; storeId: string; storeKey: string }) {
+export function createSmokeAgent(options: {
+  label: string
+  storeId: string
+  storeKey: string
+  fetchImpl?: typeof fetch
+}) {
   const config: InitConfig = {
     label: options.label,
     logger: new ConsoleLogger(LogLevel.off),
@@ -36,7 +41,7 @@ export function createSmokeAgent(options: { label: string; storeId: string; stor
 
   return new Agent({
     config,
-    dependencies: agentDependencies,
+    dependencies: { ...agentDependencies, fetch: options.fetchImpl ?? agentDependencies.fetch },
     modules: {
       askar: new AskarModule({
         askar,

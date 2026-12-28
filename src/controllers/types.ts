@@ -603,7 +603,40 @@ export interface SafeW3cJsonLdVerifyCredentialOptions extends Omit<W3cJsonLdVeri
   trustedIssuers?: TrustedIssuerDidOption[]
 }
 
-/** Verification response returned by `POST /agent/credential/verify`. */
+/** Body of `POST /agent/credential/verify` for an SD-JWT VC. */
+export interface SdJwtVcVerifyCredentialOptions {
+  /** The compact SD-JWT VC, e.g. `eyJ...~WyJ...~` */
+  credential: string
+  /** Set to also verify the Key Binding JWT. The caller issues the nonce and must reject its reuse. */
+  keyBinding?: {
+    audience: string
+    nonce: string
+  }
+  /** Claims that must be disclosed for verification to succeed */
+  requiredClaimKeys?: string[]
+  /** Issuer DIDs to accept. An empty list trusts no issuer. */
+  trustedIssuers?: TrustedIssuerDidOption[]
+  /** Set to `false` to skip the status list check */
+  verifyCredentialStatus?: boolean
+}
+
+export interface SdJwtVcVerifyResponse {
+  isValid: boolean
+  verified: boolean
+  /** `present`: the SD-JWT carries a KB-JWT. `verified`: it was checked against the given audience and nonce. */
+  keyBinding: {
+    present: boolean
+    verified: boolean
+  }
+  /** Only set when valid */
+  header?: Record<string, unknown>
+  /** Disclosed claims; only set when valid */
+  claims?: Record<string, unknown>
+  /** Only set when invalid */
+  error?: string
+}
+
+/** Verification response returned by `POST /agent/credential/verify` for a W3C credential. */
 export interface VerifyCredentialResponse {
   isValid: boolean
   verified: boolean

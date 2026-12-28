@@ -85,6 +85,9 @@ function makeRequest() {
       config: { logger: { info: jest.fn() } },
       w3cCredentials: { verifyCredential: jest.fn(async () => ({ isValid: true, verifier: 'v1' })) },
       w3cV2Credentials: { verifyCredential: jest.fn(async () => ({ isValid: true, verifier: 'v2' })) },
+      sdJwtVc: {
+        verify: jest.fn(async () => ({ isValid: true, sdJwtVc: { header: {}, prettyClaims: { vct: 'x' } } })),
+      },
     },
   } as any
 }
@@ -243,5 +246,19 @@ describe('AgentController.verifyCredential', () => {
     expect(result.isValid).toBe(false)
     expect(result.verified).toBe(false)
     expect(result.revocation).toEqual(failedStatus)
+  })
+})
+
+describe('POST /agent/credential/verify with an SD-JWT VC', () => {
+  it('verifies it with the SD-JWT module and leaves the W3C verifiers alone', async () => {
+    const request = makeRequest()
+
+    const result = await new AgentController().verifyCredential(request, { credential: 'a.b.c~' })
+
+    expect(request.agent.sdJwtVc.verify).toHaveBeenCalledWith(expect.objectContaining({ compactSdJwtVc: 'a.b.c~' }))
+    expect(request.agent.w3cCredentials.verifyCredential).not.toHaveBeenCalled()
+    expect(request.agent.w3cV2Credentials.verifyCredential).not.toHaveBeenCalled()
+    expect(verifyBitstringMock).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ isValid: true, verified: true, claims: { vct: 'x' } })
   })
 })

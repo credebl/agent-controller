@@ -1860,6 +1860,19 @@ const models: TsoaRoute.Models = {
         "additionalProperties": {"dataType":"any"},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SdJwtVcVerifyResponse": {
+        "dataType": "refObject",
+        "properties": {
+            "isValid": {"dataType":"boolean","required":true},
+            "verified": {"dataType":"boolean","required":true},
+            "keyBinding": {"dataType":"nestedObjectLiteral","nestedProperties":{"verified":{"dataType":"boolean","required":true},"present":{"dataType":"boolean","required":true}},"required":true},
+            "header": {"ref":"Record_string.unknown_"},
+            "claims": {"ref":"Record_string.unknown_"},
+            "error": {"dataType":"string"},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "AnonCredsW3cCredentialProofOptions": {
         "dataType": "refObject",
         "properties": {
@@ -1989,6 +2002,18 @@ const models: TsoaRoute.Models = {
             "verifyCredentialStatus": {"dataType":"boolean"},
             "proof": {"ref":"SingleOrArray_any-or-DataIntegrityProofOptions_","required":true},
             "trustedIssuers": {"dataType":"array","array":{"dataType":"refObject","ref":"TrustedIssuerDidOption"}},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SdJwtVcVerifyCredentialOptions": {
+        "dataType": "refObject",
+        "properties": {
+            "credential": {"dataType":"string","required":true},
+            "keyBinding": {"dataType":"nestedObjectLiteral","nestedProperties":{"nonce":{"dataType":"string","required":true},"audience":{"dataType":"string","required":true}}},
+            "requiredClaimKeys": {"dataType":"array","array":{"dataType":"string"}},
+            "trustedIssuers": {"dataType":"array","array":{"dataType":"refObject","ref":"TrustedIssuerDidOption"}},
+            "verifyCredentialStatus": {"dataType":"boolean"},
         },
         "additionalProperties": false,
     },
@@ -5498,7 +5523,7 @@ export function RegisterRoutes(app: Router) {
         // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
         const argsAgentController_verifyCredential: Record<string, TsoaRoute.ParameterSchema> = {
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
-                credentialToVerify: {"in":"body","name":"credentialToVerify","required":true,"dataType":"union","subSchemas":[{"ref":"SafeW3cJsonLdVerifyCredentialOptions"},{"dataType":"any"}]},
+                credentialToVerify: {"in":"body","name":"credentialToVerify","required":true,"dataType":"union","subSchemas":[{"ref":"SafeW3cJsonLdVerifyCredentialOptions"},{"ref":"SdJwtVcVerifyCredentialOptions"},{"dataType":"any"}]},
         };
         app.post('/agent/credential/verify',
             authenticateMiddleware([{"jwt":["tenant","dedicated"]}]),
