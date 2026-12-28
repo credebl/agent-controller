@@ -81,6 +81,7 @@ import {
   getX509CertsByClientToken,
   getX509CertsByUrl,
 } from './utils/oid4vc-agent'
+import { guardStatusListFetches } from './utils/statusListFetchPolicy'
 import { verifyW3cPresentationStatus } from './utils/w3cPresentationStatus'
 
 export type Transports = 'ws' | 'http'
@@ -505,7 +506,7 @@ export async function runRestAgent(restConfig: AriesRestConfig) {
     modules: {
       ...modules,
     },
-    dependencies: agentDependencies,
+    dependencies: { ...agentDependencies, fetch: guardStatusListFetches(agentDependencies.fetch) },
   })
 
   // Register outbound transports

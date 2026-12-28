@@ -4,11 +4,20 @@
  *   bun run test:sd-jwt-verify
  */
 
+import { agentDependencies } from '@credo-ts/node'
+import { createServer } from 'node:http'
+
 import { verifySdJwtVcCredential } from '../src/utils/sdJwtVcVerifier'
+import { guardStatusListFetches } from '../src/utils/statusListFetchPolicy'
 import { assert, createSmokeAgent, uuid } from './smokeTestHelpers'
 
 async function main(): Promise<void> {
-  const agent = createSmokeAgent({ label: 'sd-jwt-smoke', storeId: `sd-jwt-${uuid()}`, storeKey: 'sd-jwt-smoke-key' })
+  const agent = createSmokeAgent({
+    label: 'sd-jwt-smoke',
+    storeId: `sd-jwt-${uuid()}`,
+    storeKey: 'sd-jwt-smoke-key',
+    fetchImpl: guardStatusListFetches(agentDependencies.fetch),
+  })
   await agent.initialize()
 
   try {
@@ -89,6 +98,8 @@ async function main(): Promise<void> {
       { keyBinding: { audience: 'a', nonce: '' } },
       { trustedIssuers: [{ method: 'x509', issuance: ['cert'] }] },
       { requiredClaimKeys: 'given_name' },
+      { verifyCredentialStatus: {} },
+      { verifyCredentialStatus: 'no' },
     ]) {
       const rejected = await verify({ credential: compact, ...bad }).then(
         () => false,
@@ -103,6 +114,41 @@ async function main(): Promise<void> {
     assert(!statusChecked.isValid, `unreachable status list fails: ${statusChecked.error}`)
     const statusSkipped = await verify({ credential: unreachable.compact, verifyCredentialStatus: false })
     assert(statusSkipped.isValid, 'status check can be turned off')
+
+    // Status list destinations come from the credential, so only allowed origins may be contacted
+    const hits: string[] = []
+    const listen = async (handler: Parameters<typeof createServer>[1]) => {
+      const server = createServer(handler)
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      const address = server.address() as { port: number }
+      return { server, origin: `http://127.0.0.1:${address.port}` }
+    }
+    const internal = await listen((request, response) => {
+      hits.push(`internal${request.url}`)
+      response.writeHead(500).end('internal-secret')
+    })
+    const allowed = await listen((request, response) => {
+      hits.push(`allowed${request.url}`)
+      if (request.url === '/redirect') response.writeHead(302, { location: `${internal.origin}/redirected` }).end()
+      else response.writeHead(500).end('internal-secret')
+    })
+    process.env.STATUS_LIST_ALLOWED_ORIGINS = allowed.origin
+
+    const verifyWithStatus = async (uri: string) =>
+      verify({ credential: (await sign({ status: { status_list: { uri, idx: 0 } } })).compact })
+
+    try {
+      const blocked = await verifyWithStatus(`${internal.origin}/list`)
+      assert(!blocked.isValid && hits.length === 0, `disallowed origin is not contacted: ${blocked.error}`)
+      const failed = await verifyWithStatus(`${allowed.origin}/list`)
+      assert(!failed.isValid && hits.join() === 'allowed/list', 'allowed origin is contacted')
+      assert(!failed.error?.includes('internal-secret'), `response body is not returned: ${failed.error}`)
+      const redirected = await verifyWithStatus(`${allowed.origin}/redirect`)
+      assert(!redirected.isValid && !hits.some((hit) => hit.startsWith('internal')), 'redirect is not followed')
+    } finally {
+      internal.server.close()
+      allowed.server.close()
+    }
 
     console.log('\nAll SD-JWT VC verification checks passed')
   } finally {
