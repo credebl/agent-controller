@@ -15,23 +15,35 @@ const guarded = guardStatusListFetches(fetchMock as unknown as typeof fetch)
 
 beforeEach(() => fetchMock.mockClear())
 
-describe('guardStatusListFetches', () => {
-  it('passes other requests through unchanged', async () => {
-    await guarded('http://10.0.0.1/anything')
+const STATUS_LIST = { headers: { Accept: 'application/statuslist+jwt' } }
 
-    expect(fetchMock).toHaveBeenCalledWith('http://10.0.0.1/anything', undefined)
+describe('guardStatusListFetches', () => {
+  it('passes requests outside a restricted scope through unchanged', async () => {
+    await guarded('http://10.0.0.1/list', STATUS_LIST)
+
+    expect(fetchMock).toHaveBeenCalledWith('http://10.0.0.1/list', STATUS_LIST)
   })
 
-  it('refuses a destination that is not allowed while restricted', async () => {
-    await expect(withRestrictedStatusListFetches(() => guarded('http://10.0.0.1/list'))).rejects.toThrow(
+  it('does not restrict other requests, such as CRL downloads, inside the scope', async () => {
+    await withRestrictedStatusListFetches(() => guarded('http://crl.example.net/ca.crl'))
+
+    expect(fetchMock).toHaveBeenCalledWith('http://crl.example.net/ca.crl', undefined)
+  })
+
+  it('refuses a status list destination that is not allowed', async () => {
+    await expect(withRestrictedStatusListFetches(() => guarded('http://10.0.0.1/list', STATUS_LIST))).rejects.toThrow(
       STATUS_LIST_DESTINATION_NOT_ALLOWED,
     )
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('refuses redirects from an allowed destination', async () => {
-    await withRestrictedStatusListFetches(() => guarded('https://status.example.com/list'))
+  it('refuses redirects and sets a time limit for an allowed destination', async () => {
+    await withRestrictedStatusListFetches(() => guarded('https://status.example.com/list', STATUS_LIST))
 
-    expect(fetchMock).toHaveBeenCalledWith('https://status.example.com/list', { redirect: 'error' })
+    expect(fetchMock).toHaveBeenCalledWith('https://status.example.com/list', {
+      ...STATUS_LIST,
+      redirect: 'error',
+      signal: expect.any(AbortSignal),
+    })
   })
 })

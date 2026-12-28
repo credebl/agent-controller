@@ -130,6 +130,7 @@ async function main(): Promise<void> {
     const allowed = await listen((request, response) => {
       hits.push(`allowed${request.url}`)
       if (request.url === '/redirect') response.writeHead(302, { location: `${internal.origin}/redirected` }).end()
+      else if (request.url === '/stalled') response.writeHead(200).write('never finished')
       else response.writeHead(500).end('internal-secret')
     })
     process.env.STATUS_LIST_ALLOWED_ORIGINS = allowed.origin
@@ -144,9 +145,15 @@ async function main(): Promise<void> {
       assert(!failed.isValid && hits.join() === 'allowed/list', 'allowed origin is contacted')
       assert(!failed.error?.includes('internal-secret'), `response body is not returned: ${failed.error}`)
       const redirected = await verifyWithStatus(`${allowed.origin}/redirect`)
-      assert(!redirected.isValid && !hits.some((hit) => hit.startsWith('internal')), 'redirect is not followed')
+      assert(
+        !redirected.isValid && hits.includes('allowed/redirect') && !hits.some((hit) => hit.startsWith('internal')),
+        'redirect is requested and not followed',
+      )
+      const stalled = await verifyWithStatus(`${allowed.origin}/stalled`)
+      assert(!stalled.isValid && hits.includes('allowed/stalled'), 'a stalled response body times out')
     } finally {
       internal.server.close()
+      allowed.server.closeAllConnections()
       allowed.server.close()
     }
 
