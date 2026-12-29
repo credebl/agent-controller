@@ -19,6 +19,8 @@ const PUBLIC_ERRORS = [
   /^Missing required claim keys: /,
   /^Signer did \S+ is not trusted/,
   /^No trusted certificates configured/,
+  // The status list says the credential is revoked (or suspended)
+  /^Status is not valid$/,
   new RegExp(`^${STATUS_LIST_DESTINATION_NOT_ALLOWED}$`),
 ]
 

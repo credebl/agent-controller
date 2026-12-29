@@ -4,7 +4,9 @@
  *   bun run test:sd-jwt-verify
  */
 
+import { JwsService, JwtPayload } from '@credo-ts/core'
 import { agentDependencies } from '@credo-ts/node'
+import { StatusList } from '@sd-jwt/jwt-status-list'
 import { createServer } from 'node:http'
 
 import { verifySdJwtVcCredential } from '../src/utils/sdJwtVcVerifier'
@@ -127,16 +129,35 @@ async function main(): Promise<void> {
       hits.push(`internal${request.url}`)
       response.writeHead(500).end('internal-secret')
     })
+    let statusListJwt = ''
     const allowed = await listen((request, response) => {
       hits.push(`allowed${request.url}`)
+      if (request.url === '/signed') {
+        response.writeHead(200, { 'content-type': 'application/statuslist+jwt' }).end(statusListJwt)
+        return
+      }
       if (request.url === '/redirect') response.writeHead(302, { location: `${internal.origin}/redirected` }).end()
       else if (request.url === '/stalled') response.writeHead(200).write('never finished')
       else response.writeHead(500).end('internal-secret')
     })
     process.env.STATUS_LIST_ALLOWED_ORIGINS = allowed.origin
 
-    const verifyWithStatus = async (uri: string) =>
-      verify({ credential: (await sign({ status: { status_list: { uri, idx: 0 } } })).compact })
+    const verifyWithStatus = async (uri: string, idx = 0) =>
+      verify({ credential: (await sign({ status: { status_list: { uri, idx } } })).compact })
+
+    // Entry 0 is valid, entry 1 is revoked
+    const statusList = new StatusList([0, 1, 0, 0, 0, 0, 0, 0], 1)
+    const [issuerDid] = await agent.dids.getCreatedDids({ did: issuer.did })
+    statusListJwt = await agent.dependencyManager.resolve(JwsService).createJwsCompact(agent.context, {
+      keyId: issuerDid.keys?.[0].kmsKeyId as string,
+      payload: new JwtPayload({
+        iss: issuer.did,
+        sub: `${allowed.origin}/signed`,
+        iat: Math.floor(Date.now() / 1000),
+        additionalClaims: { status_list: { bits: 1, lst: statusList.compressStatusList() } },
+      }),
+      protectedHeaderOptions: { alg: 'EdDSA', typ: 'statuslist+jwt', kid: issuer.didUrl },
+    })
 
     try {
       const blocked = await verifyWithStatus(`${internal.origin}/list`)
@@ -144,6 +165,13 @@ async function main(): Promise<void> {
       const failed = await verifyWithStatus(`${allowed.origin}/list`)
       assert(!failed.isValid && hits.join() === 'allowed/list', 'allowed origin is contacted')
       assert(!failed.error?.includes('internal-secret'), `response body is not returned: ${failed.error}`)
+      const active = await verifyWithStatus(`${allowed.origin}/signed`, 0)
+      assert(active.isValid, `credential whose status is not set verifies (${active.error})`)
+      const revoked = await verifyWithStatus(`${allowed.origin}/signed`, 1)
+      assert(
+        !revoked.isValid && !revoked.claims && revoked.error === 'Status is not valid',
+        `revoked credential is reported as such: ${revoked.error}`,
+      )
       const redirected = await verifyWithStatus(`${allowed.origin}/redirect`)
       assert(
         !redirected.isValid && hits.includes('allowed/redirect') && !hits.some((hit) => hit.startsWith('internal')),
