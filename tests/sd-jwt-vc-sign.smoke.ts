@@ -7,7 +7,7 @@
 
 import { signSdJwtVcCredential } from '../src/utils/sdJwtVcSigner'
 import { verifySdJwtVcCredential } from '../src/utils/sdJwtVcVerifier'
-import { assert, createSmokeAgent, uuid } from './smokeTestHelpers'
+import { assert, createKeyDid, createSmokeAgent, uuid } from './smokeTestHelpers'
 
 async function main(): Promise<void> {
   const agent = createSmokeAgent({
@@ -18,16 +18,8 @@ async function main(): Promise<void> {
   await agent.initialize()
 
   try {
-    const newDid = async () => {
-      const created = await agent.dids.create({
-        method: 'key',
-        options: { createKey: { type: { kty: 'OKP', crv: 'Ed25519' } } },
-      })
-      const didUrl = created.didState.didDocument?.verificationMethod?.[0]?.id as string
-      return { did: created.didState.did as string, didUrl }
-    }
-    const issuer = await newDid()
-    const holder = await newDid()
+    const issuer = await createKeyDid(agent)
+    const holder = await createKeyDid(agent)
     const now = Math.floor(Date.now() / 1000)
     const sign = (input: any) =>
       signSdJwtVcCredential(agent.context, agent.sdJwtVc, { verificationMethod: issuer.didUrl, ...input })
@@ -75,6 +67,8 @@ async function main(): Promise<void> {
     assert(!(await verify({ credential: expired.credential })).verified, 'an expired credential fails verification')
 
     const bound = await sign({ payload, disclosureFrame, holder: { method: 'did', didUrl: holder.didUrl } })
+    const { cnf } = JSON.parse(Buffer.from(bound.credential.split('.')[1], 'base64url').toString())
+    assert(cnf?.kid === holder.didUrl, `cnf names the requested holder key (${JSON.stringify(cnf)})`)
     const keyBinding = { audience: 'https://verifier.example.com', nonce: 'nonce-1' }
     const presented = await agent.sdJwtVc.present({
       sdJwtVc: bound.credential,

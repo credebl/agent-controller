@@ -163,7 +163,7 @@ export function parsePrivateKeyJwk(input: string | JsonWebKey | Record<string, u
 export async function getDidX509Certificates(agentContext: AgentContext, did: string): Promise<CredoX509Certificate[]> {
   const chain = await getStoredX509Chain(did, agentContext)
   if (!chain) {
-    throw new Error(`No certificate chain is stored for ${did}, import it first with POST /dids/x509/import`)
+    throw new BadRequestError(`No certificate chain is stored for ${did}, import it first with POST /dids/x509/import`)
   }
   return chain
     .split(',')

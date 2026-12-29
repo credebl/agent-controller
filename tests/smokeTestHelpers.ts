@@ -57,3 +57,12 @@ export function createSmokeAgent(options: {
     },
   })
 }
+
+/** Creates an Ed25519 did:key in the agent's wallet. */
+export async function createKeyDid(agent: ReturnType<typeof createSmokeAgent>) {
+  const { didState } = await agent.dids.create({
+    method: 'key',
+    options: { createKey: { type: { kty: 'OKP', crv: 'Ed25519' } } },
+  })
+  return { did: didState.did as string, didUrl: didState.didDocument?.verificationMethod?.[0]?.id as string }
+}

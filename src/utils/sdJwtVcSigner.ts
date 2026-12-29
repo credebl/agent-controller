@@ -5,7 +5,10 @@ import { getDidX509Certificates } from '../controllers/x509/didX509.utils'
 import { BadRequestError } from '../errors/errors'
 
 /** Claims a verifier must always see, so they can never be selectively disclosable (SD-JWT VC, section 2.2.2.3). */
-const ALWAYS_DISCLOSED_CLAIMS = ['iss', 'nbf', 'exp', 'cnf', 'vct', 'status']
+const ALWAYS_DISCLOSED_CLAIMS = new Set<unknown>(['iss', 'nbf', 'exp', 'cnf', 'vct', 'status'])
+
+/** Every decoy costs a hash, so a small request must not be able to ask for any number of them. */
+const MAX_DECOYS = 100
 
 /**
  * Signs an SD-JWT VC outside any exchange protocol and returns it in compact form. The issuer (`iss`) is always
@@ -42,6 +45,14 @@ function assertValidOptions({ verificationMethod, payload, disclosureFrame, hold
       '"verificationMethod" must be the DID URL of the signing key, e.g. "did:web:a.com#key-1".',
     )
   }
+  assertValidPayload(payload, didOf(verificationMethod))
+  assertValidDisclosureFrame(disclosureFrame, payload)
+  if (holder !== undefined && !(holder?.method === 'did' && isDidUrl(holder.didUrl))) {
+    throw new BadRequestError('"holder" must be { "method": "did", "didUrl": "<DID URL of the holder key>" }.')
+  }
+}
+
+function assertValidPayload(payload: unknown, issuerDid: string) {
   if (!isObject(payload)) {
     throw new BadRequestError('Missing "payload" for SD-JWT VC signing.')
   }
@@ -49,12 +60,16 @@ function assertValidOptions({ verificationMethod, payload, disclosureFrame, hold
     throw new BadRequestError('"payload.vct" must be a non-empty string.')
   }
   // Credo replaces both without a word, so a caller who sets them would get something else than asked for
-  if (payload.iss !== undefined && payload.iss !== didOf(verificationMethod)) {
+  if (payload.iss !== undefined && payload.iss !== issuerDid) {
     throw new BadRequestError('"payload.iss" must be the DID of "verificationMethod".')
   }
   if (payload.cnf !== undefined) {
     throw new BadRequestError('"payload.cnf" is not accepted, use "holder" to bind the credential to a key.')
   }
+  assertValidTimes(payload)
+}
+
+function assertValidTimes(payload: Record<string, unknown>) {
   for (const claim of ['iat', 'nbf', 'exp']) {
     if (payload[claim] !== undefined && !Number.isInteger(payload[claim])) {
       throw new BadRequestError(`"payload.${claim}" must be a whole number of seconds since 1970.`)
@@ -63,20 +78,46 @@ function assertValidOptions({ verificationMethod, payload, disclosureFrame, hold
   if (payload.nbf !== undefined && payload.exp !== undefined && Number(payload.nbf) >= Number(payload.exp)) {
     throw new BadRequestError('"payload.nbf" must be before "payload.exp".')
   }
-  if (disclosureFrame !== undefined) {
-    if (!isObject(disclosureFrame) || (disclosureFrame._sd !== undefined && !Array.isArray(disclosureFrame._sd))) {
-      throw new BadRequestError('"disclosureFrame" must be an object whose "_sd" is an array of claim names.')
-    }
-    const reserved = ((disclosureFrame._sd ?? []) as unknown[]).filter((claim) =>
-      ALWAYS_DISCLOSED_CLAIMS.includes(claim as string),
-    )
-    if (reserved.length > 0) {
-      throw new BadRequestError(`These claims cannot be selectively disclosable: ${reserved.join(', ')}.`)
-    }
+}
+
+function assertValidDisclosureFrame(disclosureFrame: unknown, payload: Record<string, unknown>) {
+  if (disclosureFrame === undefined) return
+  const decoys = assertValidFrame(disclosureFrame, payload, 'disclosureFrame')
+  if (decoys > MAX_DECOYS) {
+    throw new BadRequestError(`"disclosureFrame" can ask for at most ${MAX_DECOYS} decoys in total.`)
   }
-  if (holder !== undefined && !(holder?.method === 'did' && isDidUrl(holder.didUrl))) {
-    throw new BadRequestError('"holder" must be { "method": "did", "didUrl": "<DID URL of the holder key>" }.')
+  const reserved = ((disclosureFrame as { _sd?: unknown[] })._sd ?? []).filter((c) => ALWAYS_DISCLOSED_CLAIMS.has(c))
+  if (reserved.length > 0) {
+    throw new BadRequestError(`These claims cannot be selectively disclosable: ${reserved.join(', ')}.`)
   }
+}
+
+/**
+ * Checks a frame and the frames in it against the claims they describe, and returns how many decoys they ask for.
+ * The SD-JWT library does not: it leaves a misspelt claim visible and replaces a plain value that has a frame by `{}`.
+ */
+function assertValidFrame(frame: unknown, claims: unknown, path: string): number {
+  if (typeof frame !== 'object' || frame === null) {
+    throw new BadRequestError(`"${path}" must be an object.`)
+  }
+  if (typeof claims !== 'object' || claims === null) {
+    throw new BadRequestError(`"${path}" does not match an object or array in "payload".`)
+  }
+  const { _sd = [], _sd_decoy = 0, ...nestedFrames } = frame as Record<string, unknown>
+  const isClaim = (name: unknown) =>
+    Array.isArray(claims)
+      ? Number.isInteger(name) && Object.hasOwn(claims, name as number)
+      : typeof name === 'string' && Object.hasOwn(claims, name)
+  if (!Array.isArray(_sd) || !_sd.every(isClaim)) {
+    throw new BadRequestError(`"${path}._sd" must be an array of claim names (or array indexes) that are in "payload".`)
+  }
+  if (!Number.isInteger(_sd_decoy) || (_sd_decoy as number) < 0) {
+    throw new BadRequestError(`"${path}._sd_decoy" must be a whole number of 0 or more.`)
+  }
+  return Object.entries(nestedFrames).reduce((decoys, [name, nested]) => {
+    const nestedClaims = Object.hasOwn(claims, name) ? (claims as Record<string, unknown>)[name] : undefined
+    return decoys + assertValidFrame(nested, nestedClaims, `${path}.${name}`)
+  }, _sd_decoy as number)
 }
 
 function didOf(didUrl: string): string {

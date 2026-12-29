@@ -145,6 +145,9 @@ export class AgentController extends Controller {
       )
 
       if (typeToSign === 'jsonld') {
+        if (!(body as CustomW3cJsonLdSignCredentialOptions).credential) {
+          throw new BadRequestError('Missing "credential" for JSON-LD signing.')
+        }
         return await this.signJsonLd(request, body as CustomW3cJsonLdSignCredentialOptions, storeCredential)
       }
 
