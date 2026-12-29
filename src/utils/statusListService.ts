@@ -7,7 +7,14 @@ import { BadRequestError, ForbiddenError } from '../errors/errors'
 import { CREDENTIALS_V2_CONTEXT_URL } from '../vc-jsonld/constants'
 import { signV2Credential } from '../vc-jsonld/signV2Credential'
 
-import { MIN_BITSTRING_LENGTH, createEmptyBitstring, decodeBitstring, encodeBitstring, setBit } from './bitstring'
+import {
+  MIN_BITSTRING_LENGTH,
+  createEmptyBitstring,
+  decodeBitstring,
+  encodeBitstring,
+  getBit,
+  setBit,
+} from './bitstring'
 import { STATUS_LISTS_PATH } from './constant'
 import { getAlgFromVerificationMethod, getVerificationMethod, fetchWithTimeout } from './helpers'
 
@@ -160,6 +167,30 @@ export async function checkAndCreateStatusList(agent: Agent, listId: string, iss
       statusListLocks.delete(listId)
     }
   }
+}
+
+/** Whether the entry at `index` is set on the status list server. Throws when the list can't be read. */
+export async function isRevokedInStatusList(
+  listId: string,
+  index: number,
+  mechanism: 'token' | 'bitstring',
+): Promise<boolean> {
+  const uri = `${getServerUrl()}/${STATUS_LISTS_PATH}/${listId}`
+  const res = await fetchWithTimeout(uri, { headers: getApiKeyHeaders() })
+  if (!res.ok) {
+    throw new Error(`Failed to read status list ${listId} at ${uri}: ${res.status} ${res.statusText}`)
+  }
+
+  if (mechanism === 'token') {
+    return getListFromStatusListJWT(await res.text()).getStatus(index) !== 0
+  }
+
+  const credential = (await res.json()) as JsonObject
+  const subject = [credential.credentialSubject].flat()[0] as Record<string, unknown> | undefined
+  if (typeof subject?.encodedList !== 'string') {
+    throw new Error(`Status list ${listId} does not contain a bitstring encodedList`)
+  }
+  return getBit(decodeBitstring(subject.encodedList), index)
 }
 
 export function revokeCredentialInStatusList(agent: Agent, listId: string, index: number, issuerDid: string) {

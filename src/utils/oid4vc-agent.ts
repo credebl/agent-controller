@@ -36,6 +36,7 @@ import { validateAuthConfig } from './auth'
 import { checkX509Certificates, processIsoImages } from './helpers'
 import { TsLogger } from './logger'
 import { buildMdocValidityInfo } from './mdocValidity'
+import { assertCredentialNotRevoked, installRevokedCredentialSessionState } from './revokedCredentialIssuance'
 import { bindW3cCredentialSubject } from './w3cCredentialSubject'
 
 const logger = new TsLogger(LogLevel.Info)
@@ -64,6 +65,8 @@ export function getMixedCredentialRequestToCredentialMapper(): OpenId4VciCredent
     if (credentialPayload.length === 0) {
       throw new Error(`No credential payload found for credentialConfigurationId: ${credentialConfigurationId}`)
     }
+    await assertCredentialNotRevoked(agentContext, issuanceSession, credentialConfigurationId)
+
     const credential = credentialPayload[0]
     let issuerDidVerificationMethod: string | undefined = ''
     let issuerx509certificate: string[] | undefined
@@ -496,6 +499,7 @@ async function getDidX509Certificates(agentContext: AgentContext, did: string): 
 
 installOpenId4VciV2LdpSigning()
 installOpenId4VpV2Ldp()
+installRevokedCredentialSessionState()
 
 async function handleW3cCredentialFormat(
   agentContext: AgentContext,
