@@ -3,6 +3,7 @@ import type {
   AgentToken,
   SafeW3cJsonLdVerifyCredentialOptions,
   VerifyCredentialResponse,
+  SdJwtVcSignCredentialOptions,
   SdJwtVcVerifyCredentialOptions,
   SdJwtVcVerifyResponse,
   CustomW3cJsonLdSignCredentialOptions,
@@ -35,6 +36,7 @@ import ErrorHandlingService from '../../errorHandlingService'
 import { BadRequestError } from '../../errors/errors'
 import { verifyBitstringStatus } from '../../utils/bitstringStatusVerifier'
 import { ALGORITHM_MAP } from '../../utils/constant'
+import { signSdJwtVcCredential } from '../../utils/sdJwtVcSigner'
 import { isSdJwtCredential, verifySdJwtVcCredential } from '../../utils/sdJwtVcVerifier'
 import { CREDENTIALS_V2_CONTEXT_URL } from '../../vc-jsonld/constants'
 import { hasDataIntegrityProof } from '../../vc-jsonld/ldpV2Record'
@@ -126,15 +128,15 @@ export class AgentController extends Controller {
   }
 
   /**
-   * Sign credential or raw data
+   * Sign a W3C JSON-LD credential (`jsonLd`), an SD-JWT VC (`sdJwt`) or raw data (`rawData`), without an exchange protocol
    */
   @Security('jwt', [SCOPES.TENANT_AGENT, SCOPES.DEDICATED_AGENT])
   @Post('/credential/sign')
   public async signCredential(
     @Request() request: Req,
     @Query('storeCredential') storeCredential: boolean,
-    @Query('dataTypeToSign') dataTypeToSign: 'rawData' | 'jsonLd',
-    @Body() body: CustomW3cJsonLdSignCredentialOptions | SignDataOptions,
+    @Query('dataTypeToSign') dataTypeToSign: 'rawData' | 'jsonLd' | 'sdJwt',
+    @Body() body: CustomW3cJsonLdSignCredentialOptions | SdJwtVcSignCredentialOptions | SignDataOptions,
   ) {
     try {
       const typeToSign = (dataTypeToSign || 'rawData').toLowerCase()
@@ -144,6 +146,17 @@ export class AgentController extends Controller {
 
       if (typeToSign === 'jsonld') {
         return await this.signJsonLd(request, body as CustomW3cJsonLdSignCredentialOptions, storeCredential)
+      }
+
+      if (typeToSign === 'sdjwt') {
+        if (storeCredential) {
+          throw new BadRequestError('"storeCredential" is not supported for SD-JWT VCs.')
+        }
+        return await signSdJwtVcCredential(
+          request.agent.context,
+          request.agent.sdJwtVc,
+          body as SdJwtVcSignCredentialOptions,
+        )
       }
 
       return await this.signRawData(request, body as SignDataOptions)

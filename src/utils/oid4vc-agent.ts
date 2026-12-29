@@ -26,7 +26,7 @@ import {
 import { OpenId4VciCredentialFormatProfile } from '@credo-ts/openid4vc'
 import { container } from 'tsyringe'
 
-import { getStoredX509Chain } from '../controllers/x509/didX509.utils'
+import { getDidX509Certificates } from '../controllers/x509/didX509.utils'
 import { SignerMethod } from '../enums/enum'
 import { DEFAULT_VCDM2_LDP_PROOF_TYPE, isLegacyV2ProofType } from '../vc-jsonld/constants'
 import { installOpenId4VciV2LdpSigning } from '../vc-jsonld/oid4vciV2Signing'
@@ -479,19 +479,6 @@ function handleSdJwtDcFormat(
 
 function isSdJwtFormat(format: string) {
   return format === OpenId4VciCredentialFormatProfile.SdJwtDc || format === OpenId4VciCredentialFormatProfile.SdJwtVc
-}
-
-/** The certificate chain stored with a did:x509 imported into the agent (leaf first), as Credo certificates. */
-async function getDidX509Certificates(agentContext: AgentContext, did: string): Promise<X509Certificate[]> {
-  const chain = await getStoredX509Chain(did, agentContext)
-  if (!chain) {
-    throw new Error(`No certificate chain is stored for ${did}, import it first with POST /dids/x509/import`)
-  }
-  return chain
-    .split(',')
-    .map((certificate) =>
-      X509Certificate.fromEncodedCertificate(Buffer.from(certificate, 'base64url').toString('base64')),
-    )
 }
 
 installOpenId4VciV2LdpSigning()
