@@ -1779,6 +1779,14 @@ const models: TsoaRoute.Models = {
         "additionalProperties": {"dataType":"any"},
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SdJwtVcSignResponse": {
+        "dataType": "refObject",
+        "properties": {
+            "credential": {"dataType":"string","required":true},
+        },
+        "additionalProperties": false,
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "Pick_W3cJsonLdSignCredentialOptions.Exclude_keyofW3cJsonLdSignCredentialOptions.format-or-credential__": {
         "dataType": "refAlias",
         "type": {"dataType":"nestedObjectLiteral","nestedProperties":{"proofType":{"dataType":"string","required":true},"proofPurpose":{"dataType":"any"},"created":{"dataType":"string"},"verificationMethod":{"dataType":"string","required":true}},"validators":{}},
@@ -1829,6 +1837,17 @@ const models: TsoaRoute.Models = {
     "CustomW3cJsonLdSignCredentialOptions": {
         "dataType": "refAlias",
         "type": {"dataType":"intersection","subSchemas":[{"ref":"Omit_W3cJsonLdSignCredentialOptions.format-or-credential_"},{"dataType":"nestedObjectLiteral","nestedProperties":{"credential":{"dataType":"intersection","subSchemas":[{"ref":"Omit_W3cCredential.context-or-credentialSubject-or-credentialStatus_"},{"dataType":"nestedObjectLiteral","nestedProperties":{"credentialStatus":{"dataType":"nestedObjectLiteral","nestedProperties":{"type":{"dataType":"string","required":true},"id":{"dataType":"string","required":true}},"additionalProperties":{"dataType":"any"}},"credentialSubject":{"ref":"SingleOrArray_JsonObject_","required":true},"@context":{"dataType":"array","array":{"dataType":"union","subSchemas":[{"dataType":"string"},{"ref":"Record_string.unknown_"}]},"required":true}}}],"required":true}},"additionalProperties":{"dataType":"any"}}],"validators":{}},
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    "SdJwtVcSignCredentialOptions": {
+        "dataType": "refObject",
+        "properties": {
+            "verificationMethod": {"dataType":"string","required":true},
+            "payload": {"dataType":"nestedObjectLiteral","nestedProperties":{"vct":{"dataType":"string","required":true}},"additionalProperties":{"dataType":"any"},"required":true},
+            "disclosureFrame": {"dataType":"nestedObjectLiteral","nestedProperties":{"_sd":{"dataType":"array","array":{"dataType":"string"}}},"additionalProperties":{"dataType":"any"}},
+            "holder": {"dataType":"nestedObjectLiteral","nestedProperties":{"didUrl":{"dataType":"string","required":true},"method":{"dataType":"enum","enums":["did"],"required":true}}},
+        },
+        "additionalProperties": false,
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     "SignDataOptions": {
@@ -5485,8 +5504,8 @@ export function RegisterRoutes(app: Router) {
         const argsAgentController_signCredential: Record<string, TsoaRoute.ParameterSchema> = {
                 request: {"in":"request","name":"request","required":true,"dataType":"object"},
                 storeCredential: {"in":"query","name":"storeCredential","required":true,"dataType":"boolean"},
-                dataTypeToSign: {"in":"query","name":"dataTypeToSign","required":true,"dataType":"union","subSchemas":[{"dataType":"enum","enums":["rawData"]},{"dataType":"enum","enums":["jsonLd"]}]},
-                body: {"in":"body","name":"body","required":true,"dataType":"union","subSchemas":[{"ref":"CustomW3cJsonLdSignCredentialOptions"},{"ref":"SignDataOptions"}]},
+                dataTypeToSign: {"in":"query","name":"dataTypeToSign","required":true,"dataType":"union","subSchemas":[{"dataType":"enum","enums":["rawData"]},{"dataType":"enum","enums":["jsonLd"]},{"dataType":"enum","enums":["sdJwt"]}]},
+                body: {"in":"body","name":"body","required":true,"dataType":"union","subSchemas":[{"ref":"CustomW3cJsonLdSignCredentialOptions"},{"ref":"SdJwtVcSignCredentialOptions"},{"ref":"SignDataOptions"}]},
         };
         app.post('/agent/credential/sign',
             authenticateMiddleware([{"jwt":["tenant","dedicated"]}]),

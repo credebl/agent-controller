@@ -86,6 +86,8 @@ Importing the same chain and key again returns the same DID. Use the returned `d
 | `GET /dids`                   | Lists the DIDs created or imported by the agent, including the did:x509 ones.                                                                                                                                                                                                                               |
 | `POST /agent/credential/sign` | Signs raw data with the DID's key: `?dataTypeToSign=rawData` and `{ "did": "...", "keyType": "ES256", "data": "<base64>", "publicKeyBase58": "unused" }`. The endpoint requires `publicKeyBase58` even when `did` is given, the value is ignored then. `keyType` is the JWS algorithm from the table below. |
 
+`POST /agent/credential/sign?dataTypeToSign=sdJwt&storeCredential=false` signs an SD-JWT VC with the DID's key: `{ "verificationMethod": "<did>#<key>", "payload": { "vct": "..." } }`. The stored certificate chain is added to it as `x5c`.
+
 A did:x509 contains `:` and, with some policies, percent-encoded characters (`Acme%20Corp`). **URL-encode the whole DID** when it is part of a path, otherwise the `%` sequences are decoded twice.
 
 ## Preparing the inputs

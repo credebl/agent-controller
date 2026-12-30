@@ -603,6 +603,29 @@ export interface SafeW3cJsonLdVerifyCredentialOptions extends Omit<W3cJsonLdVeri
   trustedIssuers?: TrustedIssuerDidOption[]
 }
 
+/** Body of `POST /agent/credential/sign?dataTypeToSign=sdJwt`. */
+export interface SdJwtVcSignCredentialOptions {
+  /** DID URL of the signing key, e.g. `did:web:issuer.example.com#key-1`. Its DID becomes `iss`. */
+  verificationMethod: string
+  /**
+   * The claims, with `vct`. `iat` defaults to now; `iat`, `nbf` and `exp` are in seconds. `status.status_list`
+   * is signed as given: this endpoint does not allocate a status list entry.
+   */
+  payload: { vct: string; [key: string]: unknown }
+  /**
+   * The claims a holder can withhold: names in `_sd`, and a frame of its own per nested object.
+   * Without it every claim is always visible.
+   */
+  disclosureFrame?: { _sd?: string[]; [key: string]: unknown }
+  /** The holder key to bind the credential to. Without it anyone who has the credential can use it. */
+  holder?: { method: 'did'; didUrl: string }
+}
+
+export interface SdJwtVcSignResponse {
+  /** The compact SD-JWT VC with all disclosures, e.g. `eyJ...~WyJ...~` */
+  credential: string
+}
+
 /** Body of `POST /agent/credential/verify` for an SD-JWT VC. */
 export interface SdJwtVcVerifyCredentialOptions {
   /** The compact SD-JWT VC, e.g. `eyJ...~WyJ...~` */
