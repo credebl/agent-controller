@@ -5,12 +5,13 @@ import { verifyBitstringStatus } from '../../../../utils/bitstringStatusVerifier
 import { VerificationSessionsService } from '../verification-sessions.service'
 
 jest.mock('@credo-ts/core', () => ({
-  JsonTransformer: {},
+  JsonTransformer: { toJSON: (value: unknown) => value },
   Mdoc: class Mdoc {},
   MdocDeviceResponse: class MdocDeviceResponse {},
   TypedArrayEncoder: {},
   W3cJsonLdVerifiablePresentation: class W3cJsonLdVerifiablePresentation {},
   W3cJwtVerifiablePresentation: class W3cJwtVerifiablePresentation {},
+  W3cV2JwtVerifiablePresentation: class W3cV2JwtVerifiablePresentation {},
   X509Service: class X509Service {},
 }))
 
@@ -213,6 +214,21 @@ describe('VerificationSessionsService.getVerifiedAuthorizationResponse', () => {
     const response = await service.getVerifiedAuthorizationResponse(request, 'session-1')
 
     expect(response.revocation).toEqual(storedRevocation)
+  })
+
+  it('returns a VCDM 2.0 vp+jwt as its compact JWT and its JSON', async () => {
+    const { W3cV2JwtVerifiablePresentation } = jest.requireMock('@credo-ts/core')
+    const resolvedPresentation = { type: ['VerifiablePresentation'], holder: 'did:example:holder' }
+    const presentation = Object.assign(new W3cV2JwtVerifiablePresentation(), { encoded: 'h.p.s', resolvedPresentation })
+    const request = requestReturning({})
+    request.agent.modules.openid4vc.verifier.getVerifiedAuthorizationResponse.mockResolvedValue({
+      dcql: { presentations: { badge: [presentation] }, presentationResult: {} },
+    })
+
+    const response = await service.getVerifiedAuthorizationResponse(request, 'session-1')
+
+    expect(response.presentations).toEqual([{ pretty: resolvedPresentation, encoded: 'h.p.s' }])
+    expect(response.dcqlSubmission.vpTokenMapping).toEqual([{ queryCredentialId: 'badge', presentationIndex: 0 }])
   })
 
   it('reports a failed session as 409 with its error instead of asking credo', async () => {

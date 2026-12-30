@@ -131,6 +131,31 @@ wallet would only answer that the query cannot be satisfied.
 }
 ```
 
+`jwt_vc_json` selects JWT credentials of both W3C data models, with the same query:
+
+| Credential              | Presented as                                                          |
+| ----------------------- | --------------------------------------------------------------------- |
+| VCDM 1.1 JWT (`jwt_vc`) | A JWT with the presentation in its `vp` claim                         |
+| VCDM 2.0 JWT (`vc+jwt`) | A `vp+jwt`, with the credential as an `EnvelopedVerifiableCredential` |
+
+- OpenID4VP 1.0 describes `jwt_vc_json` with VCDM 1.1 and has no format identifier for `vc+jwt`. **A verifier from another
+  vendor that only knows VCDM 1.1 may therefore reject a VCDM 2.0 presentation**, and a wallet that only knows VCDM 1.1
+  never offers a VCDM 2.0 credential.
+- If a wallet holds credentials of both data models that match, both are offered and the automatic selection presents the
+  VCDM 1.1 one. The holder can choose the other one with `selectedCredentials`.
+- To ask for one data model, request its `@context`. For VCDM 2.0 only:
+
+```json
+{
+  "id": "badge",
+  "format": "jwt_vc_json",
+  "meta": { "type_values": [["VerifiableCredential", "EmployeeBadge"]] },
+  "claims": [{ "path": ["@context", 0], "values": ["https://www.w3.org/ns/credentials/v2"] }]
+}
+```
+
+The verifier checks the signatures, the holder, the nonce, the audience and the Bitstring status of both kinds.
+
 ## `multiple`
 
 By default a wallet returns one credential for a query. With `"multiple": true` it may return several, for example all

@@ -12,6 +12,7 @@ import {
   TypedArrayEncoder,
   W3cJsonLdVerifiablePresentation,
   W3cJwtVerifiablePresentation,
+  W3cV2JwtVerifiablePresentation,
   X509Service,
 } from '@credo-ts/core'
 import {
@@ -180,6 +181,14 @@ export class VerificationSessionsService {
             return {
               pretty: JsonTransformer.toJSON(presentation.presentation),
               encoded: presentation.serializedJwt,
+            }
+          }
+
+          // VCDM 2.0 vp+jwt, which answers a jwt_vc_json query like a VCDM 1.1 jwt_vp does
+          if (presentation instanceof W3cV2JwtVerifiablePresentation) {
+            return {
+              pretty: JsonTransformer.toJSON(presentation.resolvedPresentation),
+              encoded: presentation.encoded,
             }
           }
 

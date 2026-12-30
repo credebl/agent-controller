@@ -1,0 +1,42 @@
+diff --git a/node_modules/@credo-ts/core/build/modules/dcql/DcqlService.mjs b/node_modules/@credo-ts/core/build/modules/dcql/DcqlService.mjs
+--- a/node_modules/@credo-ts/core/build/modules/dcql/DcqlService.mjs
++++ b/node_modules/@credo-ts/core/build/modules/dcql/DcqlService.mjs
+@@ -78,6 +78,11 @@
+ 				$or: dcqlQuery.credentials.flatMap((c) => c.format === "jwt_vc_json" ? c.meta.type_values : []).map((typeValues) => ({ types: typeValues }))
+ 			});
+ 			allRecords.push(...w3cRecords);
++			const w3cV2JwtRecords = await agentContext.dependencyManager.resolve(W3cV2CredentialRepository).findByQuery(agentContext, {
++				claimFormat: "vc+jwt",
++				$or: dcqlQuery.credentials.flatMap((c) => c.format === "jwt_vc_json" ? c.meta.type_values : []).map((typeValues) => ({ types: typeValues }))
++			});
++			allRecords.push(...w3cV2JwtRecords);
+ 		}
+ 		if (formats.has("ldp_vc")) {
+ 			const w3cRecords = await w3cCredentialRepository.findByQuery(agentContext, {
+@@ -187,6 +192,17 @@
+ 				authority: this.getAuthorityForCredential(vc),
+ 				claims: vc.jsonCredential,
+ 				type: expandedTypes
++			};
++		}
++		if (presentation.claimFormat === "vp+jwt") {
++			const [firstEntry] = asArray(presentation.resolvedPresentation.verifiableCredential ?? []);
++			if (!(firstEntry instanceof W3cV2EnvelopedVerifiableCredential) || !(firstEntry.envelopedCredential instanceof W3cV2JwtVerifiableCredential)) throw new DcqlError("Expected an EnvelopedVerifiableCredential entry with a vc+jwt credential for jwt_vc_json presentation claim extraction");
++			return {
++				cryptographic_holder_binding: hasW3cV2HolderBinding(firstEntry.envelopedCredential),
++				credential_format: "jwt_vc_json",
++				authority: this.getAuthorityForCredential(firstEntry.envelopedCredential),
++				type: asArray(firstEntry.resolvedCredential.type),
++				claims: firstEntry.resolvedCredential.toJSON()
+ 			};
+ 		}
+ 		if (presentation.claimFormat === "vp+sd-jwt") {
+@@ -291,7 +307,7 @@
+ 				credentialRecordsWithFormatDuplicates.push(record);
+ 				const firstCredential = record.firstCredential;
+ 				return {
+-					credential_format: "vc+sd-jwt",
++					credential_format: firstCredential.claimFormat === "vc+jwt" ? "jwt_vc_json" : "vc+sd-jwt",
+ 					authority: this.getAuthorityForCredential(firstCredential),
+ 					type: asArray(firstCredential.resolvedCredential.type),
+ 					claims: firstCredential.resolvedCredential.toJSON(),
