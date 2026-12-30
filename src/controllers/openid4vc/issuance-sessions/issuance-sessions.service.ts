@@ -22,6 +22,7 @@ import { CREDENTIALS_CONTEXT_V2_URL, transformPayloadForVersion } from '../../..
 import {
   DEFAULT_VCDM2_LDP_PROOF_TYPE,
   V2_PROOF_VERIFICATION_METHOD_TYPES,
+  VCDM2_DATA_INTEGRITY_CRYPTOSUITE,
   VCDM2_LDP_PROOF_TYPES,
   isLegacyV2ProofType,
   legacyV2ProofTypeFor,
@@ -192,8 +193,9 @@ class IssuanceSessionsService {
     }
     const matchingProofType = legacyV2ProofTypeFor(verificationMethod.type)
     if (isLegacyV2ProofType(proofType) && proofType !== matchingProofType) {
+      const usableProofTypes = [matchingProofType, VCDM2_DATA_INTEGRITY_CRYPTOSUITE].filter(Boolean).join(' or ')
       throw new BadRequestError(
-        `For ${cred.credentialSupportedId} : ${proofType} needs an ${V2_PROOF_VERIFICATION_METHOD_TYPES[proofType]} verification method, but ${verificationMethod.id} is a ${verificationMethod.type}. Use ${matchingProofType ? `${matchingProofType} or ` : ''}eddsa-jcs-2022 with this DID`,
+        `For ${cred.credentialSupportedId} : ${proofType} needs an ${V2_PROOF_VERIFICATION_METHOD_TYPES[proofType]} verification method, but ${verificationMethod.id} is a ${verificationMethod.type}. Use ${usableProofTypes} with this DID`,
       )
     }
   }

@@ -1,0 +1,41 @@
+diff --git a/node_modules/@credo-ts/core/build/modules/vc/data-integrity/W3cV2DataIntegrityCredentialService.mjs b/node_modules/@credo-ts/core/build/modules/vc/data-integrity/W3cV2DataIntegrityCredentialService.mjs
+index 0000000..1111111 100644
+--- a/node_modules/@credo-ts/core/build/modules/vc/data-integrity/W3cV2DataIntegrityCredentialService.mjs
++++ b/node_modules/@credo-ts/core/build/modules/vc/data-integrity/W3cV2DataIntegrityCredentialService.mjs
+@@ -8,7 +8,7 @@
+ import __decorate from "../../../_virtual/_@oxc-project_runtime@0.151.0/helpers/esm/decorate.mjs";
+ import { CREDENTIALS_CONTEXT_V2_URL } from "../constants.mjs";
+ import { TrustedIssuerContext } from "../../../agent/TrustedIssuerContext.mjs";
+-import { validateVc2ContextBaseline, validateVc2CredentialStatus } from "../validators.mjs";
++import { validateVc2ContextBaseline, validateVc2CredentialStatus, validateVc2CredentialValidityPeriod } from "../validators.mjs";
+ import { validateSignerIsExpectedParty } from "../resolveSigner.mjs";
+ import { W3cV2Credential } from "../models/credential/W3cV2Credential.mjs";
+ import { W3cV2DataIntegrityVerifiableCredential } from "./W3cV2DataIntegrityVerifiableCredential.mjs";
+@@ -54,10 +54,16 @@
+ 			credentialFormat: "DI",
+ 			verifyCredentialStatus: options.verifyCredentialStatus
+ 		});
++		const validityPeriod = validateVc2CredentialValidityPeriod({
++			validFrom: options.credential.resolvedCredential.validFrom,
++			validUntil: options.credential.resolvedCredential.validUntil,
++			skewSeconds: agentContext.config.validitySkewSeconds
++		});
+ 		const { validation: issuerIsSigner, signer: issuer } = await this.verifySignerIsExpectedParty(agentContext, securedCredential, "assertionMethod", options.credential.resolvedCredential.issuerId, "issuer");
+ 		const validations = {
+ 			dataModel: { isValid: true },
+ 			signature: { isValid: true },
++			validityPeriod,
+ 			credentialStatus,
+ 			issuerIsSigner
+ 		};
+@@ -80,7 +86,8 @@
+ 			};
+ 		}
+ 		return {
+-			isValid: credentialStatus.isValid && issuerIsSigner.isValid,
++			isValid: validityPeriod.isValid && credentialStatus.isValid && issuerIsSigner.isValid,
+-			validations
++			validations,
++			error: validityPeriod.error
+ 		};
+ 	}
