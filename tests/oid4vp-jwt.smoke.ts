@@ -26,6 +26,7 @@ import {
   Kms,
   LogLevel,
   SdJwtVcRecord,
+  TypedArrayEncoder,
   W3cCredential,
   W3cCredentialRecord,
   W3cCredentialsModule,
@@ -107,7 +108,7 @@ async function createIssuer(agent: SmokeAgent, type: 'Ed25519VerificationKey2018
   const publicKey =
     type === 'JsonWebKey2020'
       ? { publicKeyJwk: { kty: 'OKP', crv: 'Ed25519', x: (key.publicJwk as { x: string }).x } }
-      : { publicKeyBase58: base58((jwk.publicKey as { publicKey: Uint8Array }).publicKey) }
+      : { publicKeyBase58: TypedArrayEncoder.toBase58((jwk.publicKey as { publicKey: Uint8Array }).publicKey) }
   const didDocument = JsonTransformer.fromJSON(
     {
       '@context': [
@@ -124,17 +125,6 @@ async function createIssuer(agent: SmokeAgent, type: 'Ed25519VerificationKey2018
   didDocuments.set(did, didDocument)
   await agent.dids.import({ did, didDocument, keys: [{ didDocumentRelativeKeyId: '#key-1', kmsKeyId: key.keyId }] })
   return { did, verificationMethod }
-}
-
-function base58(bytes: Uint8Array): string {
-  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
-  let value = BigInt(`0x${Buffer.from(bytes).toString('hex')}`)
-  let encoded = ''
-  while (value > 0n) {
-    encoded = alphabet[Number(value % 58n)] + encoded
-    value /= 58n
-  }
-  return encoded
 }
 
 async function createHolder(agent: SmokeAgent): Promise<string> {

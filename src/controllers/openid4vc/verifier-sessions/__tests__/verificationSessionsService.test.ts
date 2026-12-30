@@ -12,6 +12,7 @@ jest.mock('@credo-ts/core', () => ({
   W3cJsonLdVerifiablePresentation: class W3cJsonLdVerifiablePresentation {},
   W3cJwtVerifiablePresentation: class W3cJwtVerifiablePresentation {},
   W3cV2JwtVerifiablePresentation: class W3cV2JwtVerifiablePresentation {},
+  W3cV2SdJwtVerifiablePresentation: class W3cV2SdJwtVerifiablePresentation {},
   X509Service: class X509Service {},
 }))
 
@@ -216,10 +217,13 @@ describe('VerificationSessionsService.getVerifiedAuthorizationResponse', () => {
     expect(response.revocation).toEqual(storedRevocation)
   })
 
-  it('returns a VCDM 2.0 vp+jwt as its compact JWT and its JSON', async () => {
-    const { W3cV2JwtVerifiablePresentation } = jest.requireMock('@credo-ts/core')
+  it.each([
+    ['vp+jwt', 'W3cV2JwtVerifiablePresentation'],
+    ['vp+sd-jwt', 'W3cV2SdJwtVerifiablePresentation'],
+  ])('returns a VCDM 2.0 %s in its compact form and as JSON', async (_, className) => {
+    const PresentationClass = jest.requireMock('@credo-ts/core')[className]
     const resolvedPresentation = { type: ['VerifiablePresentation'], holder: 'did:example:holder' }
-    const presentation = Object.assign(new W3cV2JwtVerifiablePresentation(), { encoded: 'h.p.s', resolvedPresentation })
+    const presentation = Object.assign(new PresentationClass(), { encoded: 'h.p.s', resolvedPresentation })
     const request = requestReturning({})
     request.agent.modules.openid4vc.verifier.getVerifiedAuthorizationResponse.mockResolvedValue({
       dcql: { presentations: { badge: [presentation] }, presentationResult: {} },

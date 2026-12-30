@@ -92,10 +92,12 @@ function getTypes(value: unknown): string[] {
   return []
 }
 
-function getStatusEntry(credential: JsonObject): JsonObject | undefined {
+function getStatusEntries(credential: JsonObject): JsonObject[] {
   const raw = credential.credentialStatus
   const entries = Array.isArray(raw) ? raw : [raw]
-  return entries.map(asJsonObject).find((entry) => getTypes(entry?.type).includes(BITSTRING_ENTRY_TYPE))
+  return entries
+    .map(asJsonObject)
+    .filter((entry): entry is JsonObject => getTypes(entry?.type).includes(BITSTRING_ENTRY_TYPE))
 }
 
 function normalizeOrigins(origins: string[]): string[] {
@@ -317,6 +319,10 @@ function parseStatusListBits(listCredential: JsonObject, details: Details): Vali
   return { bits }
 }
 
+/**
+ * Checks every BitstringStatusListEntry of a credential, so an entry that is not set cannot hide one that is.
+ * The result is that of a revoked entry if there is one, else of an entry that could not be checked, else of the first.
+ */
 export async function verifyBitstringStatus(
   agentContext: AgentContext,
   input: JsonObject | string,
@@ -329,11 +335,21 @@ export async function verifyBitstringStatus(
     return failure(`Unable to parse credential: ${describeError(error)}`)
   }
 
-  const entry = getStatusEntry(parsed.credential)
-  if (!entry) {
+  const entries = getStatusEntries(parsed.credential)
+  if (entries.length === 0) {
     return { checked: false, revoked: false, verified: true }
   }
 
+  const results = await Promise.all(entries.map((entry) => verifyStatusEntry(agentContext, parsed, entry, options)))
+  return results.find((result) => result.revoked) ?? results.find((result) => !result.verified) ?? results[0]
+}
+
+async function verifyStatusEntry(
+  agentContext: AgentContext,
+  parsed: ParsedCredential,
+  entry: JsonObject,
+  options: BitstringStatusVerificationOptions,
+): Promise<BitstringStatusVerificationResult> {
   const rawStatusPurpose = entry.statusPurpose
   const statusPurpose = typeof rawStatusPurpose === 'string' ? rawStatusPurpose : undefined
   const details: Details = { statusPurpose }
