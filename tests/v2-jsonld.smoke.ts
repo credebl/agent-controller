@@ -12,6 +12,8 @@
  */
 import type { JsonObject } from '@credo-ts/core'
 
+import { isDeepStrictEqual } from 'node:util'
+
 import {
   ClaimFormat,
   JsonTransformer,
@@ -127,14 +129,17 @@ async function main(): Promise<void> {
     const wsVerified = await verifyV2Credential(agent.context, { credential: signedWithStatus })
     assert(wsVerified.isValid, 'credential with status entry verifies')
 
-    console.log('\n[6] Ed25519Signature2020 with did:key Ed25519 (Documented limitation)')
-    const signed2020 = (await signV2Credential(agent.context, {
-      credential: { ...credential, id: `urn:uuid:${uuid()}` },
-      verificationMethod,
-      proofType: 'Ed25519Signature2020',
-    })) as JsonObject
-    const v2020 = await verifyV2Credential(agent.context, { credential: signed2020 })
-    assert(!v2020.isValid, 'Ed25519Signature2020 signs but fails verification with Ed25519VerificationKey2018 VM')
+    console.log('\n[6] Ed25519Signature2020 with did:key Ed25519 is refused')
+    let mismatch = ''
+    try {
+      await signV2Credential(agent.context, { credential, verificationMethod, proofType: 'Ed25519Signature2020' })
+    } catch (error) {
+      mismatch = (error as Error).message
+    }
+    assert(
+      mismatch.includes("can't be verified with the Ed25519VerificationKey2018"),
+      'Ed25519Signature2020 is not signed with an Ed25519VerificationKey2018',
+    )
 
     console.log('\n[7] status/v1 alongside credentials/v2 (Documented conflict)')
     let conflictThrown = false
@@ -155,7 +160,7 @@ async function main(): Promise<void> {
     console.log('\n[8] unsupported proof type returns an invalid result')
     const unsupportedProof: JsonObject = {
       ...signed,
-      proof: { ...((signed.proof as JsonObject) ?? {}), type: 'DataIntegrityProof' },
+      proof: { ...((signed.proof as JsonObject) ?? {}), type: 'JsonWebSignature2020' },
     }
     const unsupportedResult = await verifyV2Credential(agent.context, { credential: unsupportedProof })
     assert(!unsupportedResult.isValid, 'unsupported proof type does not verify')
@@ -163,6 +168,9 @@ async function main(): Promise<void> {
       unsupportedResult.error?.message.includes('Unsupported VCDM 2.0 proof type') === true,
       'unsupported proof type reports the reason',
     )
+    const malformedProof: JsonObject = { ...signed, proof: { type: 'DataIntegrityProof' } }
+    const malformedResult = await verifyV2Credential(agent.context, { credential: malformedProof })
+    assert(!malformedResult.isValid && malformedResult.error, 'malformed DataIntegrityProof does not verify')
 
     console.log('\n[9] jwt_vc_json-ld (VCDM 2.0 payload inside a JWT, via Credo V2 service)')
     const v2JwtCredentialService = agent.context.dependencyManager.resolve(W3cV2CredentialService)
@@ -188,6 +196,41 @@ async function main(): Promise<void> {
       credential: W3cV2JwtVerifiableCredential.fromCompact(signedJwt.encoded),
     })
     assert(jwtVerified.isValid, 'jwt_vc_json-ld verifies')
+
+    console.log('\n[10] Ed25519 key published as JsonWebKey2020 (did:jwk)')
+    const createdJwk = await agent.dids.create({
+      method: 'jwk',
+      options: { createKey: { type: { kty: 'OKP', crv: 'Ed25519' } } },
+    })
+    const jwkDid = createdJwk.didState.did as string
+    const jwkMethod = createdJwk.didState.didDocument?.verificationMethod?.[0]
+    assert(jwkMethod?.type === 'JsonWebKey2020', 'did:jwk uses a JsonWebKey2020 verification method')
+    // vc-js adds the proof to the object it signs, so the one from [4] is dropped here
+    const { proof: _previousProof, ...unsignedStatus } = statusCredential
+    const jwkCredential: JsonObject = { ...unsignedStatus, issuer: jwkDid }
+    const jwkSigned = await signV2Credential(agent.context, {
+      credential: jwkCredential,
+      verificationMethod: `${jwkDid}#0`,
+    })
+    const { proof: jwkProof, ...jwkUnsigned } = jwkSigned as JsonObject
+    assert((jwkProof as JsonObject).cryptosuite === 'eddsa-jcs-2022', 'signed with eddsa-jcs-2022')
+    assert(isDeepStrictEqual(jwkUnsigned, jwkCredential), 'signing keeps the credential unchanged')
+    const jwkVerified = await verifyV2Credential(agent.context, { credential: jwkSigned as JsonObject })
+    assert(jwkVerified.isValid, 'eddsa-jcs-2022 status list credential verifies')
+    const jwkTampered: JsonObject = { ...(jwkSigned as JsonObject), id: 'https://example.com/status-lists/2' }
+    const jwkBad = await verifyV2Credential(agent.context, { credential: jwkTampered })
+    assert(!jwkBad.isValid, 'tampered eddsa-jcs-2022 status list credential rejected')
+    let refusal = ''
+    try {
+      await signV2Credential(agent.context, {
+        credential: jwkCredential,
+        verificationMethod: `${jwkDid}#0`,
+        proofType: 'Ed25519Signature2018',
+      })
+    } catch (error) {
+      refusal = (error as Error).message
+    }
+    assert(refusal.includes("can't be verified with the JsonWebKey2020"), 'Ed25519Signature2018 is refused')
 
     console.log('\nALL SPIKE CHECKS PASSED')
   } finally {
