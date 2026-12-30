@@ -39,11 +39,12 @@ const exampleDidResolver: DidResolver = {
   supportedMethods: ['example'],
   allowsCaching: false,
   allowsLocalDidRecord: false,
-  resolve: async (_agentContext, did) => ({
-    didDocument: exampleDids.get(did) ?? null,
-    didDocumentMetadata: {},
-    didResolutionMetadata: {},
-  }),
+  resolve: (_agentContext, did) =>
+    Promise.resolve({
+      didDocument: exampleDids.get(did) ?? null,
+      didDocumentMetadata: {},
+      didResolutionMetadata: {},
+    }),
 }
 
 const SUITES = 'https://w3id.org/security/suites'
@@ -87,8 +88,8 @@ async function createExampleDid(
 async function checkPresentations(agent: ReturnType<typeof createSmokeAgent>): Promise<void> {
   const challenge = 'nonce'
   const domain = 'did:example:verifier'
-  const verify = (presentation: JsonObject, expected = { challenge, domain }) =>
-    verifyV2Presentation(agent.context, { presentation, ...expected })
+  const verify = (presentation: JsonObject, expected?: { challenge: string; domain: string }) =>
+    verifyV2Presentation(agent.context, { presentation, challenge, domain, ...expected })
   const issue = async (issuer: { did: string; verificationMethod: string }, subject: string) =>
     (await signV2Credential(agent.context, {
       credential: {
