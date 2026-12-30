@@ -19,7 +19,14 @@ import {
   revokeCredentialInStatusList,
 } from '../../../utils/statusListService'
 import { CREDENTIALS_CONTEXT_V2_URL, transformPayloadForVersion } from '../../../utils/vcContext'
-import { DEFAULT_VCDM2_LDP_PROOF_TYPE, VCDM2_LDP_PROOF_TYPES } from '../../../vc-jsonld/constants'
+import {
+  DEFAULT_VCDM2_LDP_PROOF_TYPE,
+  V2_PROOF_VERIFICATION_METHOD_TYPES,
+  VCDM2_DATA_INTEGRITY_CRYPTOSUITE,
+  VCDM2_LDP_PROOF_TYPES,
+  isLegacyV2ProofType,
+  legacyV2ProofTypeFor,
+} from '../../../vc-jsonld/constants'
 
 const DEFAULT_REVOKE_MAX_ENTRIES = 100
 
@@ -152,8 +159,8 @@ class IssuanceSessionsService {
 
   /**
    * `proofType` applies to VCDM 2.0 `ldp_vc` credentials only. Each of their proofs needs an Ed25519 issuer key, and the
-   * legacy suites a matching verification method (`Ed25519Signature2020` only `Ed25519VerificationKey2020`,
-   * `Ed25519Signature2018` any other), so an offer that can't be signed is
+   * legacy suites the matching verification method (`Ed25519Signature2018` only `Ed25519VerificationKey2018`,
+   * `Ed25519Signature2020` only `Ed25519VerificationKey2020`), so an offer that can't be signed is
    * rejected here instead of failing with `server_error` when the wallet requests the credential.
    */
   private async validateLdpProofType(cred: any, version: string | undefined, agentReq: Req) {
@@ -184,14 +191,11 @@ class IssuanceSessionsService {
         `For ${cred.credentialSupportedId} : a VCDM 2.0 ldp_vc credential (${proofType}) needs an Ed25519 issuer key, but ${cred.signerOptions.did} uses a ${jwk.kty}${jwk.crv ? ` ${jwk.crv}` : ''} key`,
       )
     }
-    if (proofType === 'Ed25519Signature2020' && verificationMethod.type !== 'Ed25519VerificationKey2020') {
+    const matchingProofType = legacyV2ProofTypeFor(verificationMethod.type)
+    if (isLegacyV2ProofType(proofType) && proofType !== matchingProofType) {
+      const usableProofTypes = [matchingProofType, VCDM2_DATA_INTEGRITY_CRYPTOSUITE].filter(Boolean).join(' or ')
       throw new BadRequestError(
-        `For ${cred.credentialSupportedId} : Ed25519Signature2020 needs an Ed25519VerificationKey2020 verification method, but ${verificationMethod.id} is a ${verificationMethod.type}. Use Ed25519Signature2018 or eddsa-jcs-2022, or a DID created with verificationMethodType Ed25519VerificationKey2020`,
-      )
-    }
-    if (proofType === 'Ed25519Signature2018' && verificationMethod.type === 'Ed25519VerificationKey2020') {
-      throw new BadRequestError(
-        `For ${cred.credentialSupportedId} : Ed25519Signature2018 can't be verified with the Ed25519VerificationKey2020 verification method ${verificationMethod.id}. Use Ed25519Signature2020 or eddsa-jcs-2022 with this DID`,
+        `For ${cred.credentialSupportedId} : ${proofType} needs an ${V2_PROOF_VERIFICATION_METHOD_TYPES[proofType]} verification method, but ${verificationMethod.id} is a ${verificationMethod.type}. Use ${usableProofTypes} with this DID`,
       )
     }
   }

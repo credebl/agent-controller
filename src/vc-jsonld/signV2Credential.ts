@@ -1,18 +1,21 @@
 import type { SupportedV2ProofType } from './constants'
-import type { AgentContext, JsonObject } from '@credo-ts/core'
+import type { AgentContext, JsonObject, W3cV2DataIntegrityVerifiableCredential } from '@credo-ts/core'
 
 import {
+  ClaimFormat,
   DidsApi,
   Ed25519Signature2018,
   Ed25519Signature2020,
   JsonTransformer,
   VerificationMethod,
+  W3cV2Credential,
+  W3cV2CredentialService,
   getPublicJwkFromVerificationMethod,
   parseDid,
   vcLibraries,
 } from '@credo-ts/core'
 
-import { DEFAULT_V2_PROOF_TYPE, SUPPORTED_V2_PROOF_TYPES } from './constants'
+import { SUPPORTED_V2_PROOF_TYPES, VCDM2_DATA_INTEGRITY_CRYPTOSUITE, legacyV2ProofTypeFor } from './constants'
 import { resolveDocumentLoader, withInlineContexts, type JsonLdDocumentLoader } from './documentLoader'
 import { createKmsKeyPairClass } from './kmsKeyPair'
 
@@ -24,6 +27,7 @@ const SUITE_CLASSES: Record<string, any> = {
 export interface SignV2CredentialOptions {
   credential: JsonObject
   verificationMethod: string
+  /** Legacy suite to sign with. Without it, the proof that fits the verification method is used. */
   proofType?: SupportedV2ProofType
   proofPurpose?: any
   created?: string
@@ -76,14 +80,29 @@ export async function resolveSigningKey(
   return (await resolveSigningKeyWithType(agentContext, verificationMethod, documentLoader)).publicJwk
 }
 
-/** The Ed25519 suite matching the verification method type, since each suite rejects the other's key type. */
-function inferProofType(verificationMethodType: string): SupportedV2ProofType {
-  return verificationMethodType === 'Ed25519VerificationKey2020' ? 'Ed25519Signature2020' : DEFAULT_V2_PROOF_TYPE
+/**
+ * Signs with a W3C Data Integrity proof (`eddsa-jcs-2022`), which works with an Ed25519 key in any verification method
+ * type, such as `JsonWebKey2020` and `Multikey`.
+ */
+async function signWithDataIntegrity(
+  agentContext: AgentContext,
+  options: SignV2CredentialOptions,
+): Promise<Record<string, unknown>> {
+  const signed = (await agentContext.dependencyManager.resolve(W3cV2CredentialService).signCredential(agentContext, {
+    format: ClaimFormat.DiVc,
+    credential: JsonTransformer.fromJSON(options.credential, W3cV2Credential),
+    cryptosuite: VCDM2_DATA_INTEGRITY_CRYPTOSUITE,
+    verificationMethod: options.verificationMethod,
+  })) as W3cV2DataIntegrityVerifiableCredential
+  return signed.securedCredential as unknown as Record<string, unknown>
 }
 
 /**
  * Signs a VCDM 2.0 (`ldp_vc`) credential using Credo's low-level Data Integrity
  * primitives, working around the (V1-only) `W3cJsonLdVerifiableCredential` model.
+ *
+ * Without a `proofType`, a verification method that no legacy Ed25519 suite can be verified with gets an
+ * `eddsa-jcs-2022` proof. A `proofType` that can't be verified with the verification method is refused.
  *
  * @returns The signed credential as a plain JSON object (raw proof, no V1 model).
  */
@@ -98,8 +117,15 @@ export async function signV2Credential(
     options.verificationMethod,
     documentLoader,
   )
-  const proofType = options.proofType ?? inferProofType(verificationMethodType)
+  const matchingProofType = legacyV2ProofTypeFor(verificationMethodType)
+  const proofType = options.proofType ?? matchingProofType
+  if (!proofType) return signWithDataIntegrity(agentContext, options)
   const SuiteClass = getSuiteClass(proofType)
+  if (proofType !== matchingProofType) {
+    throw new Error(
+      `${proofType} can't be verified with the ${verificationMethodType} verification method ${options.verificationMethod}`,
+    )
+  }
 
   const keyPair = new WalletKeyPair({
     controller: resolveIssuerId(options.credential),

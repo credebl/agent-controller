@@ -28,6 +28,8 @@ const P256 = { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }
 const DIDS: Record<string, { type: string; jwk: object }> = {
   'did:key:ed2018': { type: 'Ed25519VerificationKey2018', jwk: ED25519 },
   'did:web:ed2020': { type: 'Ed25519VerificationKey2020', jwk: ED25519 },
+  'did:web:jwk2020': { type: 'JsonWebKey2020', jwk: ED25519 },
+  'did:web:multikey': { type: 'Multikey', jwk: ED25519 },
   'did:key:p256': { type: 'JsonWebKey2020', jwk: P256 },
 }
 
@@ -145,8 +147,25 @@ describe('IssuanceSessionsService proofType for VCDM 2.0 ldp_vc', () => {
       signerOptions: { method: SignerMethod.Did, did: 'did:web:ed2020' },
     })
     await expect(create(options)).rejects.toThrow(
-      "Ed25519Signature2018 can't be verified with the Ed25519VerificationKey2020 verification method",
+      'Ed25519Signature2018 needs an Ed25519VerificationKey2018 verification method, but did:web:ed2020#key-1 is a Ed25519VerificationKey2020. Use Ed25519Signature2020 or eddsa-jcs-2022 with this DID',
     )
+  })
+
+  describe.each([
+    ['did:web:jwk2020', 'JsonWebKey2020'],
+    ['did:web:multikey', 'Multikey'],
+  ])('Ed25519 issuer key of %s', (did, type) => {
+    const signerOptions = { method: SignerMethod.Did, did }
+
+    it.each(['Ed25519Signature2018', 'Ed25519Signature2020'])('rejects %s', async (proofType) => {
+      await expect(create(offer({ proofType, signerOptions }))).rejects.toThrow(
+        `but ${did}#key-1 is a ${type}. Use eddsa-jcs-2022 with this DID`,
+      )
+    })
+
+    it.each([undefined, 'eddsa-jcs-2022'])('accepts proofType %s', async (proofType) => {
+      await expect(create(offer({ ...(proofType ? { proofType } : {}), signerOptions }))).resolves.toBeDefined()
+    })
   })
 
   it('accepts eddsa-jcs-2022 for an Ed25519VerificationKey2020 verification method', async () => {
