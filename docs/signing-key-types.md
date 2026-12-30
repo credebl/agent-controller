@@ -1,0 +1,66 @@
+# Which keys can sign which credentials
+
+Whether an issuer DID can sign a credential depends on the credential format, on the key itself, and for JSON-LD
+credentials also on the `type` of the verification method in the DID document.
+
+## Summary
+
+| Verification method `type`     | Key     | JSON-LD, VCDM 1.1 (`ldp_vc`) | JSON-LD, VCDM 2.0 (`ldp_vc`)               | JWT VC | SD-JWT VC |
+| ------------------------------ | ------- | ---------------------------- | ------------------------------------------ | ------ | --------- |
+| `Ed25519VerificationKey2018`   | Ed25519 | `Ed25519Signature2018`       | `eddsa-jcs-2022` or `Ed25519Signature2018` | Yes    | Yes       |
+| `Ed25519VerificationKey2020`   | Ed25519 | `Ed25519Signature2020`       | `eddsa-jcs-2022` or `Ed25519Signature2020` | Yes    | Yes       |
+| `JsonWebKey2020` or `Multikey` | Ed25519 | No                           | `eddsa-jcs-2022` only                      | Yes    | Yes       |
+| `JsonWebKey2020` or `Multikey` | P-256   | No                           | No                                         | Yes    | Yes       |
+
+- **JSON-LD, VCDM 1.1** needs an `Ed25519VerificationKey2018` or `Ed25519VerificationKey2020` verification method, with
+  the signature suite of the same year. An Ed25519 key published as `JsonWebKey2020` or `Multikey` is refused, even
+  though the key itself is suitable.
+- **JSON-LD, VCDM 2.0** uses `eddsa-jcs-2022` by default. It needs an Ed25519 key, and accepts any of the verification
+  method types above.
+- **JWT VC and SD-JWT VC** use the algorithm of the key (`EdDSA` for Ed25519, `ES256` for P-256), and accept any of the
+  verification method types above.
+
+There is no `JsonWebSignature2020` suite, and `EcdsaSecp256k1Signature2019` is not available for signing either.
+
+## Which type a DID has
+
+| DID                                                             | Verification method `type`                       |
+| --------------------------------------------------------------- | ------------------------------------------------ |
+| `did:key` with an Ed25519 key                                   | `Ed25519VerificationKey2018`                     |
+| `did:web` created with `POST /dids/write`, Ed25519 key          | `Ed25519VerificationKey2018` (default) or `2020` |
+| `did:web` created with `POST /dids/write`, EC or RSA key        | `JsonWebKey2020`                                 |
+| `did:web` imported with `POST /dids/web/import`                 | As published in the imported document            |
+| `did:x509` ([import a certificate chain as a DID](did-x509.md)) | `JsonWebKey2020`                                 |
+
+To get a 2020 key on a new `did:web`, set `verificationMethodType` to `Ed25519VerificationKey2020` in `POST /dids/write`.
+
+To issue VCDM 1.1 JSON-LD credentials from a `did:web` that is hosted by someone else, its document must publish the
+Ed25519 key as a 2018 or 2020 verification method, with the matching `@context`:
+
+| Verification method `type`   | `@context` in the DID document                     |
+| ---------------------------- | -------------------------------------------------- |
+| `Ed25519VerificationKey2018` | `https://w3id.org/security/suites/ed25519-2018/v1` |
+| `Ed25519VerificationKey2020` | `https://w3id.org/security/suites/ed25519-2020/v1` |
+
+## Choosing the proof
+
+- `POST /agent/credential/sign?dataTypeToSign=jsonLd` signs VCDM 1.1 credentials. Set `proofType` to the suite that
+  matches the verification method.
+- `POST /openid4vc/issuance-sessions/create-credential-offer` takes an optional `proofType` on a VCDM 2.0 `ldp_vc`
+  credential: `eddsa-jcs-2022` (default), `Ed25519Signature2018` or `Ed25519Signature2020`. OID4VCI issuance signs with
+  the first verification method in the issuer's DID document.
+
+> [!WARNING]
+> Do not set `proofType: 'Ed25519Signature2018'` on a VCDM 2.0 credential when the issuer key is a `JsonWebKey2020` or
+> `Multikey`. The agent does not refuse this combination, but the signed credential fails verification. Leave
+> `proofType` out to use `eddsa-jcs-2022`.
+
+## Common errors
+
+| Message                                                                                | What to do                                                                        |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `Unsupported verification method type 'JsonWebKey2020' for proof type ...`             | Use a 2018 or 2020 verification method, or issue as VCDM 2.0, JWT VC or SD-JWT VC |
+| `Unsupported verification method type 'Ed25519VerificationKey2020' for proof type ...` | Set `proofType` to `Ed25519Signature2020`                                         |
+| `The requested proofType JsonWebSignature2020 is not supported`                        | Use a suite from the summary table                                                |
+| `The '@context' of the verification method (key) MUST contain the context url ...`     | Add the context that matches the verification method type to the DID document     |
+| `a VCDM 2.0 ldp_vc credential (...) needs an Ed25519 issuer key`                       | Use an Ed25519 issuer DID, or issue as JWT VC or SD-JWT VC                        |
