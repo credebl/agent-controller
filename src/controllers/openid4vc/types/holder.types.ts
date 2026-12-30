@@ -1,3 +1,4 @@
+import type { TrustedIssuerDidOption } from '../../types'
 import type { ResolveOpenId4VpAuthorizationRequestOptions } from '@credo-ts/openid4vc'
 
 export interface ResolveCredentialOfferBody {
@@ -73,6 +74,38 @@ export type CredentialNotificationResult =
   | { status: 'failed'; event: CredentialNotificationEvent; reason: string }
 
 export type CredentialTags = Record<string, string | string[] | undefined>
+
+export interface ImportCredentialBody {
+  /** A compact SD-JWT VC as issued (ending with `~`), or a W3C JSON-LD credential with its `proof`. */
+  credential: string | Record<string, unknown>
+  /**
+   * Issuer DIDs to accept. When omitted, any issuer whose signature verifies is accepted, except that a certificate
+   * signed SD-JWT VC must chain to the agent's trust list. Not supported for a VCDM 2.0 credential with a legacy
+   * Ed25519 proof.
+   */
+  trustedIssuers?: TrustedIssuerDidOption[]
+  tags?: CredentialTags
+}
+
+export type ImportedCredentialFormat = 'dc+sd-jwt' | 'ldp_vc'
+
+/**
+ * How an imported credential is bound to this wallet. `none`: the credential names no holder, so it can only be
+ * presented to a verifier that sets `require_cryptographic_holder_binding` to `false`.
+ */
+export interface ImportedCredentialHolderBinding {
+  method: 'did' | 'jwk' | 'none'
+  /** The holder DID or DID URL, for `did` */
+  id?: string
+}
+
+export interface ImportCredentialResponse {
+  /** The credential record id, as used in `selectedCredentials` */
+  id: string
+  format: ImportedCredentialFormat
+  holderBinding: ImportedCredentialHolderBinding
+  record: Record<string, unknown>
+}
 
 export interface CredentialListQuery {
   q?: string

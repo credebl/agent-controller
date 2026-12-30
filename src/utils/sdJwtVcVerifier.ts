@@ -19,6 +19,7 @@ const PUBLIC_ERRORS = [
   /^Missing required claim keys: /,
   /^Signer did \S+ is not trusted/,
   /^No trusted certificates configured/,
+  /^No trusted certificate was found while validating the X\.509 chain\.?$/,
   new RegExp(`^${STATUS_LIST_DESTINATION_NOT_ALLOWED}$`),
 ]
 

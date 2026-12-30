@@ -2,6 +2,8 @@ import type {
   AcceptProofRequest,
   AuthorizeRequestCredentialOffer,
   DeleteCredentialBody,
+  ImportCredentialBody,
+  ImportCredentialResponse,
   RequestCredentialBody,
   ResolveCredentialOfferBody,
   ResolveProofRequest,
@@ -13,6 +15,7 @@ import { injectable } from 'tsyringe'
 
 import { SCOPES } from '../../../enums/enum'
 
+import { credentialImportService } from './credentialImport.service'
 import { holderService } from './holder.service'
 
 @Tags('oid4vc holders')
@@ -104,6 +107,19 @@ export class HolderController extends Controller {
   @Post('request-credential')
   public async requestCredential(@Request() request: Req, @Body() body: RequestCredentialBody) {
     return await holderService.requestCredential(request, body)
+  }
+
+  /**
+   * Store a credential received from outside OID4VCI and DIDComm, so it can be presented over OID4VP. Accepts a compact
+   * SD-JWT VC or a W3C JSON-LD credential. The credential is verified first, and rejected when it is invalid, expired,
+   * revoked, or bound to a holder key that is not in this wallet.
+   */
+  @Post('import-credential')
+  public async importCredential(
+    @Request() request: Req,
+    @Body() body: ImportCredentialBody,
+  ): Promise<ImportCredentialResponse> {
+    return await credentialImportService.importCredential(request, body)
   }
 
   /**

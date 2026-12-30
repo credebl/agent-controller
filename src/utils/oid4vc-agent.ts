@@ -31,6 +31,7 @@ import { SignerMethod } from '../enums/enum'
 import { DEFAULT_VCDM2_LDP_PROOF_TYPE, isLegacyV2ProofType } from '../vc-jsonld/constants'
 import { installOpenId4VciV2LdpSigning } from '../vc-jsonld/oid4vciV2Signing'
 import { installOpenId4VpV2Ldp } from '../vc-jsonld/oid4vpV2'
+import { installUnboundPresentations } from '../vc-jsonld/unboundPresentation'
 
 import { validateAuthConfig } from './auth'
 import { checkX509Certificates, processIsoImages } from './helpers'
@@ -483,6 +484,7 @@ function isSdJwtFormat(format: string) {
 
 installOpenId4VciV2LdpSigning()
 installOpenId4VpV2Ldp()
+installUnboundPresentations()
 
 async function handleW3cCredentialFormat(
   agentContext: AgentContext,

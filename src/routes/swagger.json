@@ -2823,6 +2823,112 @@
 				"type": "object",
 				"additionalProperties": false
 			},
+			"ImportedCredentialFormat": {
+				"type": "string",
+				"enum": [
+					"dc+sd-jwt",
+					"ldp_vc"
+				]
+			},
+			"ImportedCredentialHolderBinding": {
+				"description": "How an imported credential is bound to this wallet. `none`: the credential names no holder, so it can only be\npresented to a verifier that sets `require_cryptographic_holder_binding` to `false`.",
+				"properties": {
+					"method": {
+						"type": "string",
+						"enum": [
+							"did",
+							"jwk",
+							"none"
+						]
+					},
+					"id": {
+						"type": "string",
+						"description": "The holder DID or DID URL, for `did`"
+					}
+				},
+				"required": [
+					"method"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"ImportCredentialResponse": {
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "The credential record id, as used in `selectedCredentials`"
+					},
+					"format": {
+						"$ref": "#/components/schemas/ImportedCredentialFormat"
+					},
+					"holderBinding": {
+						"$ref": "#/components/schemas/ImportedCredentialHolderBinding"
+					},
+					"record": {
+						"$ref": "#/components/schemas/Record_string.unknown_"
+					}
+				},
+				"required": [
+					"id",
+					"format",
+					"holderBinding",
+					"record"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"TrustedIssuerDidOption": {
+				"description": "A DID trusted to issue the credential being verified (Credo's `TrustedIssuerDid`).",
+				"properties": {
+					"method": {
+						"type": "string",
+						"enum": [
+							"did"
+						],
+						"nullable": false
+					},
+					"issuance": {
+						"type": "string",
+						"description": "The trusted issuer DID"
+					}
+				},
+				"required": [
+					"method",
+					"issuance"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
+			"ImportCredentialBody": {
+				"properties": {
+					"credential": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"$ref": "#/components/schemas/Record_string.unknown_"
+							}
+						],
+						"description": "A compact SD-JWT VC as issued (ending with `~`), or a W3C JSON-LD credential with its `proof`."
+					},
+					"trustedIssuers": {
+						"items": {
+							"$ref": "#/components/schemas/TrustedIssuerDidOption"
+						},
+						"type": "array",
+						"description": "Issuer DIDs to accept. When omitted, any issuer whose signature verifies is accepted, except that a certificate\nsigned SD-JWT VC must chain to the agent's trust list. Not supported for a VCDM 2.0 credential with a legacy\nEd25519 proof."
+					},
+					"tags": {
+						"$ref": "#/components/schemas/CredentialTags"
+					}
+				},
+				"required": [
+					"credential"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
 			"EncodedX509Certificate": {
 				"type": "string",
 				"description": "Base64 or PEM"
@@ -4716,28 +4822,6 @@
 						"type": "array"
 					}
 				]
-			},
-			"TrustedIssuerDidOption": {
-				"description": "A DID trusted to issue the credential being verified (Credo's `TrustedIssuerDid`).",
-				"properties": {
-					"method": {
-						"type": "string",
-						"enum": [
-							"did"
-						],
-						"nullable": false
-					},
-					"issuance": {
-						"type": "string",
-						"description": "The trusted issuer DID"
-					}
-				},
-				"required": [
-					"method",
-					"issuance"
-				],
-				"type": "object",
-				"additionalProperties": false
 			},
 			"LinkedDataProof": {
 				"description": "Linked Data Proof",
@@ -8677,6 +8761,46 @@
 						"application/json": {
 							"schema": {
 								"$ref": "#/components/schemas/RequestCredentialBody"
+							}
+						}
+					}
+				}
+			}
+		},
+		"/openid4vc/holder/import-credential": {
+			"post": {
+				"operationId": "ImportCredential",
+				"responses": {
+					"200": {
+						"description": "Ok",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ImportCredentialResponse"
+								}
+							}
+						}
+					}
+				},
+				"description": "Store a credential received from outside OID4VCI and DIDComm, so it can be presented over OID4VP. Accepts a compact\nSD-JWT VC or a W3C JSON-LD credential. The credential is verified first, and rejected when it is invalid, expired,\nrevoked, or bound to a holder key that is not in this wallet.",
+				"tags": [
+					"oid4vc holders"
+				],
+				"security": [
+					{
+						"jwt": [
+							"tenant",
+							"dedicated"
+						]
+					}
+				],
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/ImportCredentialBody"
 							}
 						}
 					}

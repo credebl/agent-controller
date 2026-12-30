@@ -328,7 +328,7 @@ export class HolderService {
     } as PaginatedCredentials<Record<string, unknown>>
   }
 
-  private sanitizeTags(tags?: CredentialTags): CredentialTags | undefined {
+  public sanitizeTags(tags?: CredentialTags): CredentialTags | undefined {
     if (!tags || typeof tags !== 'object') return undefined
     const sanitized: CredentialTags = {}
     for (const key of Object.keys(tags)) {
