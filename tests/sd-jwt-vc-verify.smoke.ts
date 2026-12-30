@@ -9,7 +9,7 @@ import { createServer } from 'node:http'
 
 import { verifySdJwtVcCredential } from '../src/utils/sdJwtVcVerifier'
 import { guardStatusListFetches } from '../src/utils/statusListFetchPolicy'
-import { assert, createSmokeAgent, uuid } from './smokeTestHelpers'
+import { assert, createKeyDid, createSmokeAgent, uuid } from './smokeTestHelpers'
 
 async function main(): Promise<void> {
   const agent = createSmokeAgent({
@@ -21,16 +21,8 @@ async function main(): Promise<void> {
   await agent.initialize()
 
   try {
-    const newDid = async () => {
-      const created = await agent.dids.create({
-        method: 'key',
-        options: { createKey: { type: { kty: 'OKP', crv: 'Ed25519' } } },
-      })
-      const didUrl = created.didState.didDocument?.verificationMethod?.[0]?.id as string
-      return { did: created.didState.did as string, didUrl }
-    }
-    const issuer = await newDid()
-    const holder = await newDid()
+    const issuer = await createKeyDid(agent)
+    const holder = await createKeyDid(agent)
     const sdJwtVc = agent.sdJwtVc
     const verify = (input: any) => verifySdJwtVcCredential(agent.context, sdJwtVc, input)
     const sign = (payload: Record<string, unknown> = {}) =>

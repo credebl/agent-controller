@@ -2,7 +2,7 @@ import type { DidX509Policy } from './x509.types'
 import type { AgentContext } from '@credo-ts/core'
 import type { JsonWebKey, KeyObject } from 'node:crypto'
 
-import { DidRepository } from '@credo-ts/core'
+import { X509Certificate as CredoX509Certificate, DidRepository } from '@credo-ts/core'
 import { computeFingerprintAsync, loadPemCertificateChain, loadX509Chain, pctEncode } from '@didx509/core'
 import { createPrivateKey, createPublicKey, X509Certificate as NodeX509Certificate } from 'node:crypto'
 
@@ -157,4 +157,17 @@ export function parsePrivateKeyJwk(input: string | JsonWebKey | Record<string, u
   } catch (error) {
     throw new BadRequestError(`Unable to read privateKeyJwk: ${(error as Error).message}`)
   }
+}
+
+/** The certificate chain stored with a did:x509 imported into the agent (leaf first), as Credo certificates. */
+export async function getDidX509Certificates(agentContext: AgentContext, did: string): Promise<CredoX509Certificate[]> {
+  const chain = await getStoredX509Chain(did, agentContext)
+  if (!chain) {
+    throw new BadRequestError(`No certificate chain is stored for ${did}, import it first with POST /dids/x509/import`)
+  }
+  return chain
+    .split(',')
+    .map((certificate) =>
+      CredoX509Certificate.fromEncodedCertificate(Buffer.from(certificate, 'base64url').toString('base64')),
+    )
 }

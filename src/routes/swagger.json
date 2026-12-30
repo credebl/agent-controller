@@ -4262,6 +4262,19 @@
 				"type": "object",
 				"additionalProperties": {}
 			},
+			"SdJwtVcSignResponse": {
+				"properties": {
+					"credential": {
+						"type": "string",
+						"description": "The compact SD-JWT VC with all disclosures, e.g. `eyJ...~WyJ...~`"
+					}
+				},
+				"required": [
+					"credential"
+				],
+				"type": "object",
+				"additionalProperties": false
+			},
 			"Pick_W3cJsonLdSignCredentialOptions.Exclude_keyofW3cJsonLdSignCredentialOptions.format-or-credential__": {
 				"properties": {
 					"proofType": {
@@ -4449,6 +4462,67 @@
 						"type": "object"
 					}
 				]
+			},
+			"SdJwtVcSignCredentialOptions": {
+				"description": "Body of `POST /agent/credential/sign?dataTypeToSign=sdJwt`.",
+				"properties": {
+					"verificationMethod": {
+						"type": "string",
+						"description": "DID URL of the signing key, e.g. `did:web:issuer.example.com#key-1`. Its DID becomes `iss`."
+					},
+					"payload": {
+						"properties": {
+							"vct": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": {},
+						"required": [
+							"vct"
+						],
+						"type": "object",
+						"description": "The claims, with `vct`. `iat` defaults to now; `iat`, `nbf` and `exp` are in seconds. `status.status_list`\nis signed as given: this endpoint does not allocate a status list entry."
+					},
+					"disclosureFrame": {
+						"properties": {
+							"_sd": {
+								"items": {
+									"type": "string"
+								},
+								"type": "array"
+							}
+						},
+						"additionalProperties": {},
+						"type": "object",
+						"description": "The claims a holder can withhold: names in `_sd`, and a frame of its own per nested object.\nWithout it every claim is always visible."
+					},
+					"holder": {
+						"properties": {
+							"didUrl": {
+								"type": "string"
+							},
+							"method": {
+								"type": "string",
+								"enum": [
+									"did"
+								],
+								"nullable": false
+							}
+						},
+						"required": [
+							"didUrl",
+							"method"
+						],
+						"type": "object",
+						"description": "The holder key to bind the credential to. Without it anyone who has the credential can use it."
+					}
+				},
+				"required": [
+					"verificationMethod",
+					"payload"
+				],
+				"type": "object",
+				"additionalProperties": false
 			},
 			"SignDataOptions": {
 				"properties": {
@@ -11113,6 +11187,9 @@
 										},
 										{
 											"$ref": "#/components/schemas/W3cJsonCredential"
+										},
+										{
+											"$ref": "#/components/schemas/SdJwtVcSignResponse"
 										}
 									]
 								}
@@ -11120,7 +11197,7 @@
 						}
 					}
 				},
-				"description": "Sign credential or raw data",
+				"description": "Sign a W3C JSON-LD credential (`jsonLd`), an SD-JWT VC (`sdJwt`) or raw data (`rawData`), without an exchange protocol",
 				"tags": [
 					"Agent"
 				],
@@ -11149,7 +11226,8 @@
 							"type": "string",
 							"enum": [
 								"rawData",
-								"jsonLd"
+								"jsonLd",
+								"sdJwt"
 							]
 						}
 					}
@@ -11162,6 +11240,9 @@
 								"anyOf": [
 									{
 										"$ref": "#/components/schemas/CustomW3cJsonLdSignCredentialOptions"
+									},
+									{
+										"$ref": "#/components/schemas/SdJwtVcSignCredentialOptions"
 									},
 									{
 										"$ref": "#/components/schemas/SignDataOptions"
