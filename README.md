@@ -233,6 +233,7 @@ startup. See [Optional Indy ledger](docs/indy-ledger.md).
 
 ## Guides
 
+- [Signing keys: which DID key types can sign JSON-LD, JWT and SD-JWT credentials](docs/signing-key-types.md)
 - [Bitstring Status List revocation: configuration, API, verification, and limitations](docs/bitstring-status-list.md)
 - [DCQL queries in presentation requests: claim ids and values, `multiple`, `claim_sets`, `trusted_authorities`](docs/oid4vp-dcql-query.md)
 - [Choosing which credentials to present: `selectedCredentials` on `accept-proof-request`](docs/oid4vp-credential-selection.md)
