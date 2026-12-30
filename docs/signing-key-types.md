@@ -56,6 +56,25 @@ A `proofType` that doesn't match the verification method is refused with `400` w
 A [Bitstring status list](bitstring-status-list.md) is a VCDM 2.0 credential too, and the agent picks its proof from the
 issuer's verification method: the suite of the same year for a 2018 or 2020 key, `eddsa-jcs-2022` for any other type.
 
+## Holder keys
+
+When a wallet agent presents a VCDM 2.0 JSON-LD credential over OpenID4VP, the holder signs the presentation with the
+key the credential was issued to. The holder's key type doesn't have to match the issuer's. The agent picks the proof:
+
+| Credential proof                                 | Holder verification method   | Presentation proof     |
+| ------------------------------------------------ | ---------------------------- | ---------------------- |
+| `Ed25519Signature2018` or `Ed25519Signature2020` | `Ed25519VerificationKey2018` | `Ed25519Signature2018` |
+| `Ed25519Signature2018` or `Ed25519Signature2020` | `Ed25519VerificationKey2020` | `Ed25519Signature2020` |
+| `Ed25519Signature2018` or `Ed25519Signature2020` | Any other type               | `eddsa-jcs-2022`       |
+| `eddsa-jcs-2022`                                 | Any type                     | `eddsa-jcs-2022`       |
+
+The holder needs an Ed25519 key in every case. A credential issued to a holder with a P-256 key can't be presented as
+JSON-LD.
+
+A verifier agent older than 2.3.5, including its alpha releases up to 2.3.5-alpha.5, rejects a presentation that has an `eddsa-jcs-2022` proof but contains a
+credential with an `Ed25519Signature2018` or `Ed25519Signature2020` proof. Upgrade verifiers first, or issue to a holder
+DID with a 2018 or 2020 key, such as a `did:key`.
+
 ## Common errors
 
 | Message                                                                                    | What to do                                                                        |
@@ -66,3 +85,4 @@ issuer's verification method: the suite of the same year for a 2018 or 2020 key,
 | `The '@context' of the verification method (key) MUST contain the context url ...`         | Add the context that matches the verification method type to the DID document     |
 | `a VCDM 2.0 ldp_vc credential (...) needs an Ed25519 issuer key`                           | Use an Ed25519 issuer DID, or issue as JWT VC or SD-JWT VC                        |
 | `... needs an Ed25519VerificationKey2018 verification method, but ... is a JsonWebKey2020` | Leave `proofType` out, or set it to `eddsa-jcs-2022`                              |
+| `VCDM 2.0 ldp_vc credentials can only be presented with an Ed25519 holder key ...`         | Issue the credential to a holder DID with an Ed25519 key                          |

@@ -51,11 +51,11 @@ function getSuiteClass(proofType: string): any {
   return SuiteClass
 }
 
-async function resolveSigningKeyWithType(
+export async function resolveSigningKey(
   agentContext: AgentContext,
   verificationMethod: string,
   documentLoader: JsonLdDocumentLoader,
-) {
+): Promise<{ publicJwk: ReturnType<typeof getPublicJwkFromVerificationMethod>; verificationMethodType: string }> {
   const dids = agentContext.dependencyManager.resolve(DidsApi)
   const verificationMethodObject = await documentLoader(verificationMethod)
   const verificationMethodInstance = JsonTransformer.fromJSON(verificationMethodObject.document, VerificationMethod)
@@ -70,14 +70,6 @@ async function resolveSigningKeyWithType(
     publicJwk.keyId = publicJwk.legacyKeyId
   }
   return { publicJwk, verificationMethodType: verificationMethodInstance.type }
-}
-
-export async function resolveSigningKey(
-  agentContext: AgentContext,
-  verificationMethod: string,
-  documentLoader: JsonLdDocumentLoader,
-): Promise<ReturnType<typeof getPublicJwkFromVerificationMethod>> {
-  return (await resolveSigningKeyWithType(agentContext, verificationMethod, documentLoader)).publicJwk
 }
 
 /**
@@ -112,7 +104,7 @@ export async function signV2Credential(
 ): Promise<Record<string, unknown>> {
   const documentLoader = withInlineContexts(options.documentLoader ?? resolveDocumentLoader(agentContext))
   const WalletKeyPair = createKmsKeyPairClass(agentContext)
-  const { publicJwk: signingKey, verificationMethodType } = await resolveSigningKeyWithType(
+  const { publicJwk: signingKey, verificationMethodType } = await resolveSigningKey(
     agentContext,
     options.verificationMethod,
     documentLoader,

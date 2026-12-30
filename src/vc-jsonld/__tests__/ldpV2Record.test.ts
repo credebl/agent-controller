@@ -2,7 +2,7 @@ jest.mock('@credo-ts/core', () => ({
   asArray: (value: unknown) => (value === undefined ? [] : Array.isArray(value) ? value : [value]),
 }))
 
-import { getVcdm2SubjectIds, hasDataIntegrityProof, isVcdm2JsonLdCredential } from '../ldpV2Record'
+import { getVcdm2SubjectIds, hasDataIntegrityProof, hasLegacyProof, isVcdm2JsonLdCredential } from '../ldpV2Record'
 
 describe('isVcdm2JsonLdCredential', () => {
   it('is true when the VCDM 2.0 context comes first', () => {
@@ -58,5 +58,19 @@ describe('hasDataIntegrityProof', () => {
     expect(hasDataIntegrityProof({})).toBe(false)
     expect(hasDataIntegrityProof(undefined)).toBe(false)
     expect(hasDataIntegrityProof('x')).toBe(false)
+  })
+})
+
+describe('hasLegacyProof', () => {
+  it('is true when one of the proofs is a legacy Ed25519 signature', () => {
+    expect(hasLegacyProof({ proof: { type: 'Ed25519Signature2018' } })).toBe(true)
+    expect(hasLegacyProof({ proof: [{ type: 'DataIntegrityProof' }, { type: 'Ed25519Signature2020' }] })).toBe(true)
+  })
+
+  it('is false for other proofs, and for credentials without a proof', () => {
+    expect(hasLegacyProof({ proof: { type: 'DataIntegrityProof' } })).toBe(false)
+    expect(hasLegacyProof({ type: 'EnvelopedVerifiableCredential' })).toBe(false)
+    expect(hasLegacyProof('eyJ...')).toBe(false)
+    expect(hasLegacyProof(undefined)).toBe(false)
   })
 })

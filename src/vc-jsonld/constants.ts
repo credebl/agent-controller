@@ -10,12 +10,6 @@
 export const CREDENTIALS_V2_CONTEXT_URL = 'https://www.w3.org/ns/credentials/v2'
 export const STATUS_V1_CONTEXT_URL = 'https://www.w3.org/ns/credentials/status/v1'
 
-/**
- * Legacy suite a VCDM 2.0 presentation is signed with. It fits `Ed25519VerificationKey2018` verification methods, which
- * is what an Ed25519 `did:key` resolves to.
- */
-export const DEFAULT_V2_PROOF_TYPE = 'Ed25519Signature2018'
-
 export const SUPPORTED_V2_PROOF_TYPES = ['Ed25519Signature2018', 'Ed25519Signature2020'] as const
 
 export type SupportedV2ProofType = (typeof SUPPORTED_V2_PROOF_TYPES)[number]
