@@ -62,11 +62,12 @@ const memoryDidWebResolver: DidResolver = {
   supportedMethods: ['web'],
   allowsCaching: false,
   allowsLocalDidRecord: true,
-  resolve: async (_agentContext, did) => ({
-    didDocument: didDocuments.get(did) ?? null,
-    didDocumentMetadata: {},
-    didResolutionMetadata: didDocuments.has(did) ? {} : { error: 'notFound' },
-  }),
+  resolve: (_agentContext, did) =>
+    Promise.resolve({
+      didDocument: didDocuments.get(did) ?? null,
+      didDocumentMetadata: {},
+      didResolutionMetadata: didDocuments.has(did) ? {} : { error: 'notFound' },
+    }),
 }
 
 function createAgent(app: express.Express, baseUrl: string) {
@@ -259,13 +260,14 @@ async function presentOverHttp(agent: SmokeAgent, requestSigner: string, dcqlQue
 async function verify(
   agentContext: AgentContext,
   presentation: string,
-  expected = { nonce: NONCE, audience: AUDIENCE },
+  { nonce = NONCE, audience = AUDIENCE }: { nonce?: string; audience?: string } = {},
 ) {
   const service = agentContext.dependencyManager.resolve(OpenId4VpVerifierService) as any
   return service.verifyPresentation(agentContext, {
     presentation,
     format: ClaimFormat.JwtVp,
-    ...expected,
+    nonce,
+    audience,
     verificationSession: { id: 'smoke-session' },
   }) as Promise<{ verified: boolean; reason?: string }>
 }
