@@ -1,5 +1,5 @@
 import type { SdJwtVcSignCredentialOptions, SdJwtVcSignResponse } from '../controllers/types'
-import type { AgentContext, IDisclosureFrame, SdJwtVcApi } from '@credo-ts/core'
+import type { AgentContext, DidsApi, IDisclosureFrame, SdJwtVcApi } from '@credo-ts/core'
 
 import { getDidX509Certificates } from '../controllers/x509/didX509.utils'
 import { BadRequestError } from '../errors/errors'
@@ -10,19 +10,23 @@ const ALWAYS_DISCLOSED_CLAIMS = new Set<unknown>(['iss', 'nbf', 'exp', 'cnf', 'v
 /** Every decoy costs a hash, so a small request must not be able to ask for any number of them. */
 const MAX_DECOYS = 100
 
+/** Names SD-JWT uses itself, which a verifier would not read as claims. */
+const SD_JWT_KEYWORDS = new Set(['_sd', '_sd_alg', '...'])
+
 /**
  * Signs an SD-JWT VC outside any exchange protocol and returns it in compact form. The issuer (`iss`) is always
  * the DID of `verificationMethod`. Without `holder` the credential is not bound to a key.
  */
 export async function signSdJwtVcCredential(
   agentContext: AgentContext,
-  sdJwtVcApi: SdJwtVcApi,
+  { sdJwtVc, dids }: { sdJwtVc: SdJwtVcApi; dids: DidsApi },
   input: SdJwtVcSignCredentialOptions,
 ): Promise<SdJwtVcSignResponse> {
   assertValidOptions(input)
   const { verificationMethod, payload, disclosureFrame, holder } = input
+  await assertKeysExist(dids, verificationMethod, holder?.didUrl)
 
-  const signed = await sdJwtVcApi.sign({
+  const signed = await sdJwtVc.sign({
     issuer: {
       method: 'did',
       didUrl: verificationMethod,
@@ -39,6 +43,23 @@ export async function signSdJwtVcCredential(
   return { credential: signed.compact }
 }
 
+/** Credo reports a key it cannot find as an internal error, although it is the caller who named it. */
+async function assertKeysExist(dids: DidsApi, verificationMethod: string, holderDidUrl?: string) {
+  const { didDocument } = await dids.resolveCreatedDidDocumentWithKeys(didOf(verificationMethod))
+  try {
+    didDocument.dereferenceKey(verificationMethod)
+  } catch (error) {
+    throw new BadRequestError(`"verificationMethod" is not a key of its DID: ${(error as Error).message}`)
+  }
+  if (holderDidUrl === undefined) return
+  try {
+    const holderDocument = await dids.resolveDidDocument(holderDidUrl)
+    holderDocument.dereferenceKey(holderDidUrl, ['assertionMethod'])
+  } catch (error) {
+    throw new BadRequestError(`"holder.didUrl" cannot be resolved to a key: ${(error as Error).message}`)
+  }
+}
+
 function assertValidOptions({ verificationMethod, payload, disclosureFrame, holder }: SdJwtVcSignCredentialOptions) {
   if (!isDidUrl(verificationMethod)) {
     throw new BadRequestError(
@@ -46,7 +67,8 @@ function assertValidOptions({ verificationMethod, payload, disclosureFrame, hold
     )
   }
   assertValidPayload(payload, didOf(verificationMethod))
-  assertValidDisclosureFrame(disclosureFrame, payload)
+  // Credo adds `iat` when it is missing, so it can be hidden as well
+  assertValidDisclosureFrame(disclosureFrame, { iat: undefined, ...payload })
   if (holder !== undefined && !(holder?.method === 'did' && isDidUrl(holder.didUrl))) {
     throw new BadRequestError('"holder" must be { "method": "did", "didUrl": "<DID URL of the holder key>" }.')
   }
@@ -67,6 +89,17 @@ function assertValidPayload(payload: unknown, issuerDid: string) {
     throw new BadRequestError('"payload.cnf" is not accepted, use "holder" to bind the credential to a key.')
   }
   assertValidTimes(payload)
+  assertNoSdJwtKeywords(payload)
+}
+
+function assertNoSdJwtKeywords(value: unknown) {
+  if (typeof value !== 'object' || value === null) return
+  for (const [name, nested] of Object.entries(value)) {
+    if (SD_JWT_KEYWORDS.has(name)) {
+      throw new BadRequestError(`"payload" cannot have a claim named "${name}", SD-JWT uses that name itself.`)
+    }
+    assertNoSdJwtKeywords(nested)
+  }
 }
 
 function assertValidTimes(payload: Record<string, unknown>) {
@@ -86,7 +119,9 @@ function assertValidDisclosureFrame(disclosureFrame: unknown, payload: Record<st
   if (decoys > MAX_DECOYS) {
     throw new BadRequestError(`"disclosureFrame" can ask for at most ${MAX_DECOYS} decoys in total.`)
   }
-  const reserved = ((disclosureFrame as { _sd?: unknown[] })._sd ?? []).filter((c) => ALWAYS_DISCLOSED_CLAIMS.has(c))
+  // A frame of its own could hide what is inside the claim, e.g. `status_list`, and with it a revocation
+  const { _sd = [], ...nestedFrames } = disclosureFrame as { _sd?: unknown[] }
+  const reserved = [..._sd, ...Object.keys(nestedFrames)].filter((claim) => ALWAYS_DISCLOSED_CLAIMS.has(claim))
   if (reserved.length > 0) {
     throw new BadRequestError(`These claims cannot be selectively disclosable: ${reserved.join(', ')}.`)
   }
@@ -111,6 +146,11 @@ function assertValidFrame(frame: unknown, claims: unknown, path: string): number
   if (!Array.isArray(_sd) || !_sd.every(isClaim)) {
     throw new BadRequestError(`"${path}._sd" must be an array of claim names (or array indexes) that are in "payload".`)
   }
+  // The SD-JWT library takes these for claims that are already there, and refuses the disclosure
+  const inherited = _sd.filter((name) => typeof name === 'string' && name in Object.prototype)
+  if (inherited.length > 0) {
+    throw new BadRequestError(`Claims with these names cannot be selectively disclosable: ${inherited.join(', ')}.`)
+  }
   if (!Number.isInteger(_sd_decoy) || (_sd_decoy as number) < 0) {
     throw new BadRequestError(`"${path}._sd_decoy" must be a whole number of 0 or more.`)
   }
@@ -125,7 +165,7 @@ function didOf(didUrl: string): string {
 }
 
 function isDidUrl(value: unknown): value is string {
-  return typeof value === 'string' && /^did:[a-z0-9]+:[^#\s]+#\S+$/.test(value)
+  return typeof value === 'string' && /^did:[a-z0-9]+:[^#/?\s]+#\S+$/.test(value)
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

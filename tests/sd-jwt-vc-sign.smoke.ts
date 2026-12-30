@@ -5,6 +5,7 @@
  *   bun run test:sd-jwt-sign
  */
 
+import { BadRequestError } from '../src/errors/errors'
 import { signSdJwtVcCredential } from '../src/utils/sdJwtVcSigner'
 import { verifySdJwtVcCredential } from '../src/utils/sdJwtVcVerifier'
 import { assert, createKeyDid, createSmokeAgent, uuid } from './smokeTestHelpers'
@@ -22,7 +23,7 @@ async function main(): Promise<void> {
     const holder = await createKeyDid(agent)
     const now = Math.floor(Date.now() / 1000)
     const sign = (input: any) =>
-      signSdJwtVcCredential(agent.context, agent.sdJwtVc, { verificationMethod: issuer.didUrl, ...input })
+      signSdJwtVcCredential(agent.context, agent, { verificationMethod: issuer.didUrl, ...input })
     const verify = (input: any) => verifySdJwtVcCredential(agent.context, agent.sdJwtVc, input)
 
     const payload = {
@@ -77,6 +78,31 @@ async function main(): Promise<void> {
     })
     const presentation = await verify({ credential: presented, keyBinding })
     assert(presentation.keyBinding.verified, `the bound holder can present it (${presentation.error})`)
+
+    const hiddenIat = await sign({ payload, disclosureFrame: { _sd: ['iat'] } })
+    assert(
+      (await verify({ credential: hiddenIat.credential })).verified,
+      'the iat that is set by default can be hidden',
+    )
+
+    const refusal = (input: any) =>
+      sign({ payload, ...input }).then(
+        () => undefined,
+        (error: Error) => error,
+      )
+    const status = { status_list: { uri: 'https://status.example.com/1', idx: 1 } }
+    for (const [name, input] of [
+      [
+        'hiding the status list',
+        { payload: { ...payload, status }, disclosureFrame: { status: { _sd: ['status_list'] } } },
+      ],
+      ['an unknown signing key', { verificationMethod: `${issuer.did}#unknown` }],
+      ['an unknown holder key', { holder: { method: 'did', didUrl: `${holder.did}#unknown` } }],
+      ['a holder DID that cannot be resolved', { holder: { method: 'did', didUrl: 'did:unknown:abc#key-1' } }],
+    ] as const) {
+      const error = await refusal(input)
+      assert(error instanceof BadRequestError, `${name} is a bad request (${error?.message})`)
+    }
 
     const foreign = await sign({
       verificationMethod:

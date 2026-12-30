@@ -155,11 +155,7 @@ export class AgentController extends Controller {
         if (storeCredential) {
           throw new BadRequestError('"storeCredential" is not supported for SD-JWT VCs.')
         }
-        return await signSdJwtVcCredential(
-          request.agent.context,
-          request.agent.sdJwtVc,
-          body as SdJwtVcSignCredentialOptions,
-        )
+        return await signSdJwtVcCredential(request.agent.context, request.agent, body as SdJwtVcSignCredentialOptions)
       }
 
       return await this.signRawData(request, body as SignDataOptions)
