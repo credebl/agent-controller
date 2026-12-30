@@ -5,12 +5,14 @@ import { verifyBitstringStatus } from '../../../../utils/bitstringStatusVerifier
 import { VerificationSessionsService } from '../verification-sessions.service'
 
 jest.mock('@credo-ts/core', () => ({
-  JsonTransformer: {},
+  JsonTransformer: { toJSON: (value: unknown) => value },
   Mdoc: class Mdoc {},
   MdocDeviceResponse: class MdocDeviceResponse {},
   TypedArrayEncoder: {},
   W3cJsonLdVerifiablePresentation: class W3cJsonLdVerifiablePresentation {},
   W3cJwtVerifiablePresentation: class W3cJwtVerifiablePresentation {},
+  W3cV2JwtVerifiablePresentation: class W3cV2JwtVerifiablePresentation {},
+  W3cV2SdJwtVerifiablePresentation: class W3cV2SdJwtVerifiablePresentation {},
   X509Service: class X509Service {},
 }))
 
@@ -213,6 +215,24 @@ describe('VerificationSessionsService.getVerifiedAuthorizationResponse', () => {
     const response = await service.getVerifiedAuthorizationResponse(request, 'session-1')
 
     expect(response.revocation).toEqual(storedRevocation)
+  })
+
+  it.each([
+    ['vp+jwt', 'W3cV2JwtVerifiablePresentation'],
+    ['vp+sd-jwt', 'W3cV2SdJwtVerifiablePresentation'],
+  ])('returns a VCDM 2.0 %s in its compact form and as JSON', async (_, className) => {
+    const PresentationClass = jest.requireMock('@credo-ts/core')[className]
+    const resolvedPresentation = { type: ['VerifiablePresentation'], holder: 'did:example:holder' }
+    const presentation = Object.assign(new PresentationClass(), { encoded: 'h.p.s', resolvedPresentation })
+    const request = requestReturning({})
+    request.agent.modules.openid4vc.verifier.getVerifiedAuthorizationResponse.mockResolvedValue({
+      dcql: { presentations: { badge: [presentation] }, presentationResult: {} },
+    })
+
+    const response = await service.getVerifiedAuthorizationResponse(request, 'session-1')
+
+    expect(response.presentations).toEqual([{ pretty: resolvedPresentation, encoded: 'h.p.s' }])
+    expect(response.dcqlSubmission.vpTokenMapping).toEqual([{ queryCredentialId: 'badge', presentationIndex: 0 }])
   })
 
   it('reports a failed session as 409 with its error instead of asking credo', async () => {

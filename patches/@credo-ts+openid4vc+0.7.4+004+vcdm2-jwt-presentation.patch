@@ -1,0 +1,78 @@
+diff --git a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
+--- a/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
++++ b/node_modules/@credo-ts/openid4vc/build/openid4vc-verifier/OpenId4VpVerifierService.mjs
+@@ -1,7 +1,7 @@
+ import { OpenId4VcVerifierModuleConfig } from "./OpenId4VcVerifierModuleConfig.mjs";
+ import { storeActorIdForContextCorrelationId } from "../shared/router/tenants.mjs";
+ import "../shared/router/index.mjs";
+-import { credoJwtIssuerToOpenId4VcJwtIssuer, dcqlCredentialQueryToPresentationFormat, getSupportedJwaSignatureAlgorithms, isW3cV2DataIntegrityPresentation } from "../shared/utils.mjs";
++import { credoJwtIssuerToOpenId4VcJwtIssuer, dcqlCredentialQueryToPresentationFormat, getSupportedJwaSignatureAlgorithms, isW3cV2DataIntegrityPresentation, isW3cV2JwtPresentation } from "../shared/utils.mjs";
+ import { getOid4vcCallbacks } from "../shared/callbacks.mjs";
+ import __decorateMetadata from "../_virtual/_@oxc-project_runtime@0.151.0/helpers/esm/decorateMetadata.mjs";
+ import __decorateParam from "../_virtual/_@oxc-project_runtime@0.151.0/helpers/esm/decorateParam.mjs";
+@@ -14,7 +14,7 @@
+ import { OpenId4VcVerifierRecord } from "./repository/OpenId4VcVerifierRecord.mjs";
+ import { OpenId4VcVerifierRepository } from "./repository/OpenId4VcVerifierRepository.mjs";
+ import "./repository/index.mjs";
+-import { ClaimFormat, CredoError, DcqlService, DifPresentationExchangeService, EventEmitter, Hasher, InjectionSymbols, JsonEncoder, JsonTransformer, Jwt, Kms, Mdoc, MdocDeviceResponse, SdJwtVcApi, SignatureSuiteRegistry, TrustedIssuerContext, TypedArrayEncoder, W3cCredentialService, W3cJsonLdVerifiablePresentation, W3cJwtVerifiablePresentation, W3cV2CredentialService, W3cV2DataIntegrityVerifiablePresentation, W3cV2Presentation, W3cV2SdJwtVerifiablePresentation, X509Certificate, X509ModuleConfig, X509Service, extractPresentationsWithDescriptorsFromSubmission, getDomainFromUrl, inject, injectable, isMdocSupportedSignatureAlgorithm, joinUriParts, legacyTrustedCertificatesToTrustedIssuers, mapNonEmptyArray, utils } from "@credo-ts/core";
++import { ClaimFormat, CredoError, DcqlService, DifPresentationExchangeService, EventEmitter, Hasher, InjectionSymbols, JsonEncoder, JsonTransformer, Jwt, Kms, Mdoc, MdocDeviceResponse, SdJwtVcApi, SignatureSuiteRegistry, TrustedIssuerContext, TypedArrayEncoder, W3cCredentialService, W3cJsonLdVerifiablePresentation, W3cJwtVerifiablePresentation, W3cV2CredentialService, W3cV2DataIntegrityVerifiablePresentation, W3cV2JwtVerifiablePresentation, W3cV2Presentation, W3cV2SdJwtVerifiablePresentation, X509Certificate, X509ModuleConfig, X509Service, extractPresentationsWithDescriptorsFromSubmission, getDomainFromUrl, inject, injectable, isMdocSupportedSignatureAlgorithm, joinUriParts, legacyTrustedCertificatesToTrustedIssuers, mapNonEmptyArray, utils } from "@credo-ts/core";
+ import { Oauth2ErrorCodes, Oauth2ServerErrorResponseError } from "@openid4vc/oauth2";
+ import { JarmMode, Openid4vpVerifier, calculateX509HashClientIdPrefixValue, getOpenid4vpClientId, isJarmResponseMode, isOpenid4vpAuthorizationRequestDcApi, zOpenid4vpAuthorizationResponse } from "@openid4vc/openid4vp";
+ //#region src/openid4vc-verifier/OpenId4VpVerifierService.ts
+@@ -544,6 +544,7 @@
+ 		}
+ 		if (format === ClaimFormat.JwtVp) {
+ 			if (typeof presentation !== "string") throw new CredoError(`Expected vp_token entry for format ${format} to be of type string`);
++			if (isW3cV2JwtPresentation(presentation)) return W3cV2JwtVerifiablePresentation.fromCompact(presentation);
+ 			return W3cJwtVerifiablePresentation.fromSerializedJwt(presentation);
+ 		}
+ 		if (format === ClaimFormat.SdJwtW3cVp) {
+@@ -671,6 +672,17 @@
+ 				}
+ 				isValid = true;
+ 				verifiablePresentation = mdocDeviceResponse;
++			} else if (format === ClaimFormat.JwtVp && isW3cV2JwtPresentation(presentation)) {
++				const jwtW3cVp = W3cV2JwtVerifiablePresentation.fromCompact(presentation);
++				verifiablePresentation = jwtW3cVp;
++				const verificationResult = await this.w3cV2CredentialService.verifyPresentation(agentContext, {
++					presentation: jwtW3cVp,
++					challenge: options.nonce,
++					domain: options.audience,
++					trustedIssuers: this.getOid4vpW3cTrustedIssuers(agentContext, options.verificationSession)
++				});
++				isValid = verificationResult.isValid;
++				cause = verificationResult.error ?? [...Object.values(verificationResult.presentation.validations), ...verificationResult.credentialEntries.flatMap((entry) => [entry, ...Object.values(entry.validations)])].find((validation) => validation?.error)?.error;
+ 			} else if (format === ClaimFormat.JwtVp) {
+ 				if (typeof presentation !== "string") throw new CredoError(`Expected vp_token entry for format ${format} to be of type string`);
+ 				verifiablePresentation = W3cJwtVerifiablePresentation.fromSerializedJwt(presentation);
+diff --git a/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs b/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs
+--- a/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs
++++ b/node_modules/@credo-ts/openid4vc/build/shared/utils.mjs
+@@ -1,4 +1,4 @@
+-import { ClaimFormat, CredoError, DidsApi, Kms, SignatureSuiteRegistry, X509Certificate, getPublicJwkFromVerificationMethod } from "@credo-ts/core";
++import { ClaimFormat, CredoError, DidsApi, Jwt, Kms, SignatureSuiteRegistry, X509Certificate, getPublicJwkFromVerificationMethod } from "@credo-ts/core";
+ //#region src/shared/utils.ts
+ /**
+ * The `enc` values supported for JARM response encryption. Keep in sync with the
+@@ -142,7 +142,19 @@
+ 	const context = presentation["@context"];
+ 	return (Array.isArray(context) ? context[0] : context) === "https://www.w3.org/ns/credentials/v2";
+ }
++/**
++* A VCDM 2.0 presentation secured as a JWT (`vp+jwt`) has the presentation as its payload. A VCDM 1.1
++* one (`jwt_vp`) has it in the `vp` claim. Both answer a `jwt_vc_json` query. The `typ` header can't be
++* used to tell them apart, as VC-JOSE-COSE only recommends it.
++*/
++function isW3cV2JwtPresentation(presentation) {
++	if (typeof presentation !== "string" || !Jwt.format.test(presentation)) return false;
++	const { additionalClaims } = Jwt.fromSerializedJwt(presentation).payload;
++	if (additionalClaims.vp !== void 0) return false;
++	const context = additionalClaims["@context"];
++	return (Array.isArray(context) ? context[0] : context) === "https://www.w3.org/ns/credentials/v2";
++}
+ //#endregion
+-export { isW3cV2DataIntegrityPresentation, credoJwtIssuerToOpenId4VcJwtIssuer, dcqlCredentialQueryToPresentationFormat, decodeJwtIssuer, encodeJwtIssuer, getProofTypeFromPublicJwk, getPublicJwkFromDid, getSupportedJwaSignatureAlgorithms, getSupportedResponseEncryptionJwks, getVerificationMethodFromDid, supportedJarmContentEncryptionAlgorithms };
++export { isW3cV2JwtPresentation, isW3cV2DataIntegrityPresentation, credoJwtIssuerToOpenId4VcJwtIssuer, dcqlCredentialQueryToPresentationFormat, decodeJwtIssuer, encodeJwtIssuer, getProofTypeFromPublicJwk, getPublicJwkFromDid, getSupportedJwaSignatureAlgorithms, getSupportedResponseEncryptionJwks, getVerificationMethodFromDid, supportedJarmContentEncryptionAlgorithms };
+ 
+ //# sourceMappingURL=utils.mjs.map
+\ No newline at end of file

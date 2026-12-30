@@ -124,6 +124,38 @@ describe('verifyBitstringStatus', () => {
     expect(result.verified).toBe(true)
   })
 
+  describe('with several status entries', () => {
+    const entry = (status: Record<string, unknown>) => makeCredential(status).credentialStatus
+    const verifyEntries = (...entries: unknown[]) =>
+      verifyBitstringStatus(
+        agentContext,
+        makeJwt({ ...makeCredential(null), credentialStatus: entries }),
+        // The bit of index 1 is set
+        defaultOptions({ fetchImpl: jest.fn(async () => jsonResponse(makeList({}, { revoked: true }))) }),
+      )
+
+    it('reports a revoked entry wherever it is in the list', async () => {
+      const [clear, revoked] = [entry({ statusListIndex: '0' }), entry({ statusListIndex: '1' })]
+      for (const entries of [
+        [clear, revoked],
+        [revoked, clear],
+      ]) {
+        await expect(verifyEntries(...entries)).resolves.toMatchObject({ revoked: true, statusListIndex: 1 })
+      }
+    })
+
+    it('passes when no entry is set', async () => {
+      const result = await verifyEntries(entry({ statusListIndex: '0' }), entry({ statusListIndex: '2' }))
+      expect(result).toMatchObject({ checked: true, revoked: false, verified: true })
+    })
+
+    it('fails when any entry cannot be checked', async () => {
+      const result = await verifyEntries(entry({ statusListIndex: '0' }), entry({ statusPurpose: 'suspension' }))
+      expect(result).toMatchObject({ revoked: false, verified: false })
+      expect(result.error).toContain('suspension')
+    })
+  })
+
   it('handles VCDM 1.0 JWT credentials with a vc claim', async () => {
     const credential = makeCredential()
     const result = await verifyBitstringStatus(agentContext, makeJwt({ iss: ISSUER, vc: credential }), {

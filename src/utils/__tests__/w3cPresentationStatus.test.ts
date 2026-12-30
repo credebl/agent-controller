@@ -37,6 +37,21 @@ describe('extractPresentationCredentials', () => {
     ).toEqual([credential('v2-ldp')])
     expect(extractPresentationCredentials({})).toEqual([])
   })
+
+  it('reads the credential enveloped in a VCDM 2.0 vp+jwt or vp+sd-jwt', () => {
+    const jwt = { envelopedCredential: { claimFormat: 'vc+jwt', encoded: 'h.p.s' } }
+    const sdJwt = {
+      envelopedCredential: {
+        claimFormat: 'vc+sd-jwt',
+        encoded: 'h.p.s~d~',
+        resolvedCredential: { toJSON: () => credential('sd') },
+      },
+    }
+    expect(extractPresentationCredentials({ resolvedPresentation: { verifiableCredential: [jwt, sdJwt] } })).toEqual([
+      'h.p.s',
+      credential('sd'),
+    ])
+  })
 })
 
 describe('verifyW3cPresentationStatus', () => {
@@ -45,6 +60,17 @@ describe('verifyW3cPresentationStatus', () => {
     const presentation = { verifiableCredential: [credential('a'), credential('b')] }
     await expect(verifyW3cPresentationStatus(agentContext, { presentation })).resolves.toEqual({ verified: true })
     expect(verifyMock).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['no credential it can find', {}],
+    ['a plain EnvelopedVerifiableCredential', { verifiableCredential: [{ type: 'EnvelopedVerifiableCredential' }] }],
+    ['one unreadable credential', { verifiableCredential: [credential('a'), 42] }],
+  ])('fails a presentation with %s', async (_, presentation) => {
+    verifyMock.mockResolvedValue({ checked: false, revoked: false, verified: true })
+    const result = await verifyW3cPresentationStatus(agentContext, { presentation })
+    expect(result.verified).toBe(false)
+    expect(result.reason).toContain('could not be checked')
   })
 
   it('passes a credential without a status entry', async () => {
