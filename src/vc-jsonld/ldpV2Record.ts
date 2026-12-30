@@ -1,6 +1,6 @@
 import { asArray } from '@credo-ts/core'
 
-import { CREDENTIALS_V2_CONTEXT_URL } from './constants'
+import { CREDENTIALS_V2_CONTEXT_URL, isLegacyV2ProofType } from './constants'
 
 /** Tag marking a generic record as a received VCDM 2.0 `ldp_vc` credential. */
 export const LDP_VC_V2_RECORD_TAG = 'ldpVcV2'
@@ -22,6 +22,14 @@ export function hasDataIntegrityProof(document: unknown): boolean {
   return (
     proofs.length > 0 &&
     proofs.every((proof) => (proof as { type?: unknown } | undefined)?.type === 'DataIntegrityProof')
+  )
+}
+
+/** Whether a JSON-LD credential has a proof of a legacy Ed25519 suite, which Credo can't verify on VCDM 2.0. */
+export function hasLegacyProof(credential: unknown): boolean {
+  if (!credential || typeof credential !== 'object') return false
+  return asArray((credential as { proof?: unknown }).proof).some((proof) =>
+    isLegacyV2ProofType((proof as { type?: unknown } | undefined)?.type),
   )
 }
 

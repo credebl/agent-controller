@@ -74,6 +74,21 @@ describe('installOpenId4VpV2Ldp verifier side', () => {
     ).toBe('credo-decoded')
   })
 
+  it('takes a Data Integrity presentation only when one of its credentials has a legacy proof', () => {
+    const decode = (credentialProof: string) =>
+      verifierPrototype.decodePresentation(agentContext, {
+        format: 'ldp_vp',
+        presentation: {
+          ...vcdm2Presentation,
+          proof: { type: 'DataIntegrityProof' },
+          verifiableCredential: [{ proof: { type: credentialProof } }],
+        },
+      })
+    expect(decode('Ed25519Signature2018')).toBeInstanceOf(LdpVpV2)
+    expect(decode('Ed25519Signature2020')).toBeInstanceOf(LdpVpV2)
+    expect(decode('DataIntegrityProof')).toBe('credo-decoded')
+  })
+
   it('verifies the proofs of an LdpVpV2 with the VCDM 2.0 JSON-LD verifier', async () => {
     const outcome = { isValid: false, error: new Error('bad proof') }
     verifyV2Mock.mockResolvedValue(outcome)

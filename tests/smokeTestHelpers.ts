@@ -1,4 +1,4 @@
-import type { InitConfig } from '@credo-ts/core'
+import type { DidResolver, InitConfig } from '@credo-ts/core'
 
 import { AskarModule } from '@credo-ts/askar'
 import {
@@ -35,6 +35,7 @@ export function createSmokeAgent(options: {
   storeId: string
   storeKey: string
   fetchImpl?: typeof fetch
+  resolvers?: DidResolver[]
 }) {
   const config: InitConfig = {
     label: options.label,
@@ -55,7 +56,7 @@ export function createSmokeAgent(options: {
       }),
       dids: new DidsModule({
         registrars: [new KeyDidRegistrar(), new JwkDidRegistrar()],
-        resolvers: [new KeyDidResolver(), new JwkDidResolver()],
+        resolvers: [new KeyDidResolver(), new JwkDidResolver(), ...(options.resolvers ?? [])],
       }),
       w3cCredentials: new W3cCredentialsModule({ documentLoader: CustomDocumentLoader }),
       w3cV2Credentials: new W3cV2CredentialsModule(),
