@@ -19,7 +19,9 @@ import {
   JsonTransformer,
   W3cV2Credential,
   W3cV2CredentialService,
+  W3cV2DataIntegrityVerifiableCredential,
   W3cV2JwtVerifiableCredential,
+  W3cV2Presentation,
 } from '@credo-ts/core'
 
 import { CREDENTIALS_V2_CONTEXT_URL, STATUS_V1_CONTEXT_URL } from '../src/vc-jsonld/constants'
@@ -160,7 +162,7 @@ async function main(): Promise<void> {
     console.log('\n[8] unsupported proof type returns an invalid result')
     const unsupportedProof: JsonObject = {
       ...signed,
-      proof: { ...((signed.proof as JsonObject) ?? {}), type: 'JsonWebSignature2020' },
+      proof: { ...(signed.proof as JsonObject), type: 'JsonWebSignature2020' },
     }
     const unsupportedResult = await verifyV2Credential(agent.context, { credential: unsupportedProof })
     assert(!unsupportedResult.isValid, 'unsupported proof type does not verify')
@@ -231,6 +233,73 @@ async function main(): Promise<void> {
       refusal = (error as Error).message
     }
     assert(refusal.includes("can't be verified with the JsonWebKey2020"), 'Ed25519Signature2018 is refused')
+
+    console.log('\n[11] validity period, for each proof')
+    const day = 24 * 60 * 60 * 1000
+    const inDays = (days: number) => new Date(Date.now() + days * day).toISOString()
+    const periods: Array<[string, JsonObject, boolean]> = [
+      ['current', { validFrom: inDays(-2), validUntil: inDays(1) }, true],
+      ['without dates', {}, true],
+      ['expired', { validFrom: inDays(-2), validUntil: inDays(-1) }, false],
+      ['not valid yet', { validFrom: inDays(1) }, false],
+      ['with an unreadable validUntil', { validUntil: 'tomorrow' }, false],
+    ]
+    const signers = [
+      { proof: 'Ed25519Signature2018', issuer: did, method: verificationMethod },
+      { proof: 'eddsa-jcs-2022', issuer: jwkDid, method: `${jwkDid}#0` },
+    ]
+    for (const { proof, issuer, method } of signers) {
+      for (const [name, dates, expected] of periods) {
+        let accepted = false
+        try {
+          const credential = await signV2Credential(agent.context, {
+            credential: {
+              '@context': [CREDENTIALS_V2_CONTEXT_URL],
+              type: ['VerifiableCredential'],
+              issuer,
+              credentialSubject: { id: did },
+              ...dates,
+            },
+            verificationMethod: method,
+          })
+          const result = await verifyV2Credential(agent.context, { credential: credential as JsonObject })
+          accepted = result.isValid
+          if (!accepted) assert(result.error, `${proof}: the result says why it is rejected (${name})`)
+        } catch (error) {
+          console.log(`  signing refused: ${(error as Error).message.slice(0, 120)}`)
+        }
+        assert(accepted === expected, `${proof}: credential ${name} is ${expected ? 'accepted' : 'rejected'}`)
+      }
+    }
+
+    const expiredCredential = await signV2Credential(agent.context, {
+      credential: {
+        '@context': [CREDENTIALS_V2_CONTEXT_URL],
+        type: ['VerifiableCredential'],
+        issuer: jwkDid,
+        credentialSubject: { id: did },
+        validUntil: inDays(-1),
+      },
+      verificationMethod: `${jwkDid}#0`,
+    })
+    const presentation = await v2JwtCredentialService.signPresentation(agent.context, {
+      format: ClaimFormat.DiVp,
+      presentation: new W3cV2Presentation({
+        holder: did,
+        verifiableCredential: [W3cV2DataIntegrityVerifiableCredential.fromObject(expiredCredential as never)],
+      }),
+      cryptosuite: 'eddsa-jcs-2022',
+      verificationMethod,
+      challenge: 'challenge',
+      domain: 'domain',
+    })
+    const presented = await v2JwtCredentialService.verifyPresentation(agent.context, {
+      presentation,
+      challenge: 'challenge',
+      domain: 'domain',
+    })
+    assert(presented.presentation.isValid, 'the presentation proof itself is valid')
+    assert(!presented.isValid, 'an expired eddsa-jcs-2022 credential is rejected in a presentation')
 
     console.log('\nALL SPIKE CHECKS PASSED')
   } finally {

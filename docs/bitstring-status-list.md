@@ -68,5 +68,6 @@ The following scripts are available:
 - `Ed25519Signature2018` needs an `Ed25519VerificationKey2018` and `Ed25519Signature2020` an `Ed25519VerificationKey2020`. The agent refuses to sign a VCDM 2.0 credential with any other combination.
 - The status list credential is signed with the suite that matches the issuer's assertion method. An Ed25519 key published as another type, such as `JsonWebKey2020` or `Multikey`, signs it with `eddsa-jcs-2022`, so verifiers must support that cryptosuite. Bitstring status lists need an Ed25519 issuer key.
 - Earlier versions signed the status lists of `JsonWebKey2020` and `Multikey` issuers with `Ed25519Signature2018`, which fails verification. Such a list is signed again, correctly, the next time a credential on it is revoked. Issuing more credentials does not sign it again.
+- A status list credential outside its `validFrom` and `validUntil` period fails the status check, so credentials that use it are rejected. The lists that the agent creates have no `validUntil`.
 - Only `statusSize: 1` bitstring lists are supported.
 - Status-list index values must be non-negative safe integers inside the published list.
