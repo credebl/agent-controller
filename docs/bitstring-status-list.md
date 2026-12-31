@@ -50,7 +50,9 @@ Updates use the status-list server's `If-Match`/ETag protocol and retry conflict
 - `verified`: both the signature and status verification passed.
 - `revocation`: `{ checked, revoked, verified, statusListUri?, statusListIndex?, statusPurpose?, error? }`.
 
-`isValid` is set to the same value as `verified`, so a valid signature over a revoked credential returns `isValid: false`. A credential with no bitstring status entry returns `checked: false`, `revoked: false`, `verified: true`.
+`isValid` is set to the same value as `verified`, so a valid signature over a revoked credential returns `isValid: false`. A credential without `credentialStatus` returns `checked: false`, `revoked: false`, `verified: true`.
+
+A credential whose `credentialStatus` is of another type, for example `StatusList2021Entry`, cannot be checked. It returns `isValid: false` with `checked: false`, `verified: false` and an `error` in `revocation`. Send `verifyCredentialStatus: false` to accept it without a status check.
 
 OID4VC verification-session responses include an aggregated `revocation` summary with `checked`, `revoked`, `verified` and per-presentation/per-credential details. The summary is also stored on the verification session and returned by the stored-response endpoint, so a revoked or unverifiable credential cannot be retrieved later without its status outcome.
 

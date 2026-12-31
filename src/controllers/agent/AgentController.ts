@@ -20,11 +20,9 @@ import {
   ClaimFormat,
   W3cCredentialRecord,
   DidDocument,
-  Jwt,
   verkeyToPublicJwk,
   getKmsKeyIdForVerifiacationMethod,
   getPublicJwkFromVerificationMethod,
-  W3cV2DataIntegrityVerifiableCredential,
   type VerificationMethod,
 } from '@credo-ts/core'
 import { Controller, Get, Route, Tags, Security, Request, Post, Body, Query } from '@tsoa/runtime'
@@ -34,15 +32,10 @@ import { injectable } from 'tsyringe'
 import { AgentRole, SCOPES } from '../../enums'
 import ErrorHandlingService from '../../errorHandlingService'
 import { BadRequestError } from '../../errors/errors'
-import { verifyBitstringStatus } from '../../utils/bitstringStatusVerifier'
 import { ALGORITHM_MAP } from '../../utils/constant'
 import { signSdJwtVcCredential } from '../../utils/sdJwtVcSigner'
 import { isSdJwtCredential, verifySdJwtVcCredential } from '../../utils/sdJwtVcVerifier'
-import { CREDENTIALS_V2_CONTEXT_URL } from '../../vc-jsonld/constants'
-import { hasDataIntegrityProof } from '../../vc-jsonld/ldpV2Record'
-import { verifyV2Credential } from '../../vc-jsonld/verifyV2Credential'
-
-const BITSTRING_STATUS_LIST_ENTRY_TYPE = 'BitstringStatusListEntry'
+import { verifyW3cCredential } from '../../utils/w3cCredentialVerifier'
 
 @Tags('Agent')
 @Route('/agent')
@@ -277,7 +270,7 @@ export class AgentController extends Controller {
     @Body() credentialToVerify: SafeW3cJsonLdVerifyCredentialOptions | SdJwtVcVerifyCredentialOptions | any,
   ): Promise<VerifyCredentialResponse | SdJwtVcVerifyResponse> {
     try {
-      const { credential, ...credentialOptions } = credentialToVerify ?? {}
+      const { credential } = credentialToVerify ?? {}
       if (!credential) {
         throw new BadRequestError('Missing "credential" to verify.')
       }
@@ -286,110 +279,10 @@ export class AgentController extends Controller {
         return await verifySdJwtVcCredential(request.agent.context, request.agent.sdJwtVc, credentialToVerify)
       }
 
-      const isV2 = this.isVcdm2Credential(credential)
-      const credoVerificationOptions = this.withDisabledCredoStatusCheck(credential, credentialOptions)
-      let signedCred: any
-
-      if (typeof credential === 'string') {
-        signedCred = isV2
-          ? await request.agent.w3cV2Credentials.verifyCredential({ credential, ...credoVerificationOptions })
-          : ((await request.agent.w3cCredentials.verifyCredential({
-              credential,
-              ...credoVerificationOptions,
-            })) as unknown as {
-              isValid: boolean
-              [key: string]: unknown
-            })
-      } else if (isV2 && hasDataIntegrityProof(credential)) {
-        // DataIntegrityProof (e.g. eddsa-jcs-2022) is verified by Credo; the status is checked below.
-        signedCred = await request.agent.w3cV2Credentials.verifyCredential({
-          credential: W3cV2DataIntegrityVerifiableCredential.fromObject(credential),
-          ...credoVerificationOptions,
-        })
-      } else if (isV2) {
-        if (credentialOptions.trustedIssuers !== undefined) {
-          throw new BadRequestError('"trustedIssuers" is not supported for VCDM 2.0 JSON-LD credentials.')
-        }
-        signedCred = await verifyV2Credential(request.agent.context, { credential, ...credentialOptions })
-      } else {
-        const transformedCredential = JsonTransformer.fromJSON(credential, W3cJsonLdVerifiableCredential)
-        signedCred = (await request.agent.w3cCredentials.verifyCredential({
-          credential: transformedCredential,
-          ...credoVerificationOptions,
-        })) as unknown as { isValid: boolean; [key: string]: unknown }
-      }
-
-      const status = await verifyBitstringStatus(request.agent.context, credential)
-      const verified = signedCred.isValid && status.verified && !status.revoked
-
-      return {
-        ...signedCred,
-        isValid: verified,
-        verified,
-        revocation: status,
-      }
+      return await verifyW3cCredential(request.agent, credentialToVerify)
     } catch (error) {
       throw ErrorHandlingService.handle(error)
     }
-  }
-
-  private withDisabledCredoStatusCheck(credential: unknown, options: Record<string, unknown>): Record<string, unknown> {
-    if ('verifyCredentialStatus' in options || !this.hasBitstringStatusEntry(credential)) {
-      return options
-    }
-    return { ...options, verifyCredentialStatus: false }
-  }
-
-  private hasBitstringStatusEntry(credential: unknown): boolean {
-    let claims: Record<string, unknown> | undefined
-
-    if (typeof credential === 'string') {
-      try {
-        const additionalClaims = (Jwt.fromSerializedJwt(credential).payload.additionalClaims ?? {}) as Record<
-          string,
-          unknown
-        >
-        claims = (additionalClaims.vc as Record<string, unknown> | undefined) ?? additionalClaims
-      } catch {
-        return false
-      }
-    } else if (credential && typeof credential === 'object') {
-      claims = credential as Record<string, unknown>
-    }
-
-    const raw = claims?.credentialStatus
-    const statuses = Array.isArray(raw) ? raw : [raw]
-    return statuses.some((status) => {
-      if (!status || typeof status !== 'object' || Array.isArray(status)) {
-        return false
-      }
-      const type = (status as Record<string, unknown>).type
-      const types = typeof type === 'string' ? [type] : Array.isArray(type) ? type : []
-      return types.includes(BITSTRING_STATUS_LIST_ENTRY_TYPE)
-    })
-  }
-
-  private isVcdm2Credential(credential: unknown): boolean {
-    if (typeof credential === 'string') {
-      try {
-        const claims = (Jwt.fromSerializedJwt(credential).payload.additionalClaims ?? {}) as Record<string, unknown>
-        const vc = claims.vc as Record<string, unknown> | undefined
-        return this.hasV2Context(vc ?? claims)
-      } catch {
-        return false
-      }
-    }
-
-    return this.hasV2Context(credential)
-  }
-
-  private hasV2Context(credential: unknown): boolean {
-    if (!credential || typeof credential !== 'object') {
-      return false
-    }
-    const context = (credential as Record<string, unknown>)['@context']
-    const contexts = Array.isArray(context) ? context : [context]
-    return contexts.includes(CREDENTIALS_V2_CONTEXT_URL)
   }
 }
 

@@ -5,6 +5,7 @@ import { Ed25519Signature2018, Ed25519Signature2020, asArray, parseDid, purposes
 import { CREDENTIALS_V2_CONTEXT_URL, DEFAULT_V2_PROOF_TYPE } from './constants'
 import { resolveDocumentLoader, withInlineContexts } from './documentLoader'
 import { createKmsKeyPairClass } from './kmsKeyPair'
+import { LDP_VC_V2_RECORD_TAG } from './ldpV2Record'
 import { resolveSigningKey } from './signV2Credential'
 
 const SUITE_CLASSES: Record<string, any> = { Ed25519Signature2018, Ed25519Signature2020 }
@@ -19,6 +20,19 @@ export async function getExpandedTypes(agentContext: AgentContext, credential: J
   const documentLoader = withInlineContexts(resolveDocumentLoader(agentContext))
   const expanded = await vcLibraries.jsonld.expand(credential, { documentLoader })
   return asArray((expanded as Array<{ '@type'?: unknown }>)[0]?.['@type']) as string[]
+}
+
+/** Content and tags of the generic record that stores received VCDM 2.0 `ldp_vc` credentials. */
+export async function ldpVcV2RecordProps(agentContext: AgentContext, credentials: JsonObject[]) {
+  const [first] = credentials
+  return {
+    content: { format: 'ldp_vc', vcdm: '2.0', credentials },
+    tags: {
+      [LDP_VC_V2_RECORD_TAG]: 'true',
+      expandedTypes: await getExpandedTypes(agentContext, first),
+      types: asArray(first.type).filter((type): type is string => typeof type === 'string'),
+    },
+  }
 }
 
 export interface SignV2PresentationOptions {

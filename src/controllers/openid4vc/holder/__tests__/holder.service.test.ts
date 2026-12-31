@@ -28,6 +28,7 @@ jest.mock('../../../../utils/kms/backend', () => ({
       : { name: 'askar' },
 }))
 jest.mock('@credo-ts/core', () => ({
+  RecordNotFoundError: class RecordNotFoundError extends Error {},
   ClaimFormat: {
     SdJwtDc: 'dc+sd-jwt',
     SdJwtW3cVc: 'vc+sd-jwt',
@@ -1270,5 +1271,27 @@ describe('HolderService VCDM 2.0 ldp_vc records', () => {
 
     expect(agentReq.agent.genericRecords.deleteById).toHaveBeenCalledWith('abc')
     expect(agentReq.agent.dependencyManager.resolve).not.toHaveBeenCalled()
+  })
+
+  it.each(['w3c-vc', 'sd-jwt-vc', 'mso_mdoc'])('answers 404 when a %s credential does not exist', async (type) => {
+    const { RecordNotFoundError } = jest.requireMock('@credo-ts/core')
+    const notFound = jest.fn().mockRejectedValue(new RecordNotFoundError('record not found'))
+    const agentReq: any = {
+      agent: {
+        dependencyManager: {
+          resolve: jest.fn(() => ({
+            findById: jest.fn().mockResolvedValue(null),
+            removeCredentialRecord: notFound,
+          })),
+        },
+        genericRecords: { findById: jest.fn().mockResolvedValue(null) },
+        sdJwtVc: { getById: notFound },
+        mdoc: { getById: notFound },
+      },
+    }
+
+    await expect(
+      new HolderService().deleteCredential(agentReq, { credentialId: 'abc', credentialType: type as any }),
+    ).rejects.toMatchObject({ statusCode: 404, message: 'Credential with id abc not found' })
   })
 })

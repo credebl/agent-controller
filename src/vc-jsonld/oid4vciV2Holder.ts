@@ -1,10 +1,10 @@
 import type { AgentContext, JsonObject } from '@credo-ts/core'
 
-import { CredoError, GenericRecord, asArray } from '@credo-ts/core'
+import { CredoError, GenericRecord } from '@credo-ts/core'
 import { OpenId4VciHolderService } from '@credo-ts/openid4vc'
 
-import { LDP_VC_V2_RECORD_TAG, hasDataIntegrityProof, isVcdm2JsonLdCredential } from './ldpV2Record'
-import { getExpandedTypes } from './v2Presentation'
+import { hasDataIntegrityProof, isVcdm2JsonLdCredential } from './ldpV2Record'
+import { ldpVcV2RecordProps } from './v2Presentation'
 import { verifyV2Credential } from './verifyV2Credential'
 
 type HandleCredentialResponse = (
@@ -71,16 +71,8 @@ export function installOpenId4VciV2LdpHolder(): void {
       throw new CredoError(`Failed to validate credential, error = ${invalid.error?.message ?? 'invalid proof'}`)
     }
 
-    const first = credentials[0] as JsonObject
     return {
-      record: new LdpVcV2Record({
-        content: { format: 'ldp_vc', vcdm: '2.0', credentials: credentials as JsonObject[] },
-        tags: {
-          [LDP_VC_V2_RECORD_TAG]: 'true',
-          expandedTypes: await getExpandedTypes(agentContext, first),
-          types: asArray(first.type).filter((type): type is string => typeof type === 'string'),
-        },
-      }),
+      record: new LdpVcV2Record(await ldpVcV2RecordProps(agentContext, credentials as JsonObject[])),
       notificationId: (credentialResponse as { notification_id?: string }).notification_id,
       credentialConfigurationId: options.credentialConfigurationId,
       credentialConfiguration: options.credentialConfiguration,
