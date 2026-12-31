@@ -248,12 +248,7 @@ function assertBitstringListSize(listSize: number): void {
   }
 }
 
-function buildBitstringStatusListCredential(
-  listId: string,
-  issuerDid: string,
-  bits: Uint8Array,
-  statusSize = 1,
-): JsonObject {
+function buildBitstringStatusListCredential(listId: string, issuerDid: string, bits: Uint8Array): JsonObject {
   const uri = `${getServerUrl()}/${STATUS_LISTS_PATH}/${listId}`
 
   return {
@@ -267,7 +262,6 @@ function buildBitstringStatusListCredential(
       type: 'BitstringStatusList',
       statusPurpose: 'revocation',
       encodedList: encodeBitstring(bits),
-      statusSize,
     },
   }
 }
@@ -306,7 +300,7 @@ async function assertCompatibleBitstringStatusListResponse(
   res: Response,
   listId: string,
   issuerDid: string,
-): Promise<void> {
+): Promise<JsonObject> {
   let credential: unknown
   try {
     credential = await res.json()
@@ -348,9 +342,20 @@ async function assertCompatibleBitstringStatusListResponse(
       `Status list ${listId} contains an invalid encodedList: ${error instanceof Error ? error.message : String(error)}`,
     )
   }
+
+  return listCredential
 }
 
-function prepareBitstringStatusListCredential(credential: JsonObject, listId: string, index: number): void {
+/** Whether the list was signed with the draft `credentials/v2` context, which other verifiers do not accept. */
+function isDraftContextStatusList(credential: JsonObject): boolean {
+  const subjectValue = credential.credentialSubject
+  const subject = (Array.isArray(subjectValue) ? subjectValue[0] : subjectValue) as JsonObject | undefined
+  // Lists from before the published context carry `statusSize`, which it does not define for a list.
+  return subject?.statusSize !== undefined
+}
+
+/** Readies a fetched list for signing again, with the bit at `index` set when one is given. */
+function prepareBitstringStatusListCredential(credential: JsonObject, listId: string, index?: number): void {
   const subjectValue = credential.credentialSubject
   const subject = (Array.isArray(subjectValue) ? subjectValue[0] : subjectValue) as Record<string, unknown> | undefined
 
@@ -373,7 +378,7 @@ function prepareBitstringStatusListCredential(credential: JsonObject, listId: st
   }
 
   try {
-    setBit(bits, index, true)
+    if (index !== undefined) setBit(bits, index, true)
   } catch (error) {
     throw new BadRequestError(
       `Cannot revoke bit ${index} in status list ${listId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -381,6 +386,8 @@ function prepareBitstringStatusListCredential(credential: JsonObject, listId: st
   }
 
   subject.encodedList = encodeBitstring(bits)
+  // 1 is the default, and the published context does not define the term for a list.
+  delete subject.statusSize
 
   if ('proof' in credential) {
     delete credential.proof
@@ -439,56 +446,69 @@ export function checkAndCreateBitstringStatusList(
       )
     }
 
-    await assertCompatibleBitstringStatusListResponse(res, listId, issuerDid)
+    const existing = await assertCompatibleBitstringStatusListResponse(res, listId, issuerDid)
+    if (isDraftContextStatusList(existing)) {
+      try {
+        await patchBitstringStatusList(agent, listId, issuerDid)
+      } catch (error) {
+        // The list still works for this agent, so the offer goes ahead; the next use tries again.
+        agent.config.logger.warn(`Status list ${listId} could not be signed again with the published W3C context`, {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
   })
 }
 
 export function revokeBitstringInStatusList(agent: Agent, listId: string, index: number, issuerDid: string) {
-  return withStatusListLock(listId, () => {
-    const uri = `${getServerUrl()}/${STATUS_LISTS_PATH}/${listId}`
-    let lastError: Error | undefined
+  return withStatusListLock(listId, () => patchBitstringStatusList(agent, listId, issuerDid, index))
+}
 
-    const attemptPatch = async (attempt: number): Promise<void> => {
-      const res = await fetchWithTimeout(uri, { headers: getApiKeyHeaders() })
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => '')
-        throw new Error(
-          `Failed to fetch bitstring status list to revoke at ${uri}: ${res.status} ${res.statusText} ${errBody}`,
-        )
-      }
+/** Fetches, signs and stores the list, with the bit at `index` set when one is given. The caller holds the list's lock. */
+function patchBitstringStatusList(agent: Agent, listId: string, issuerDid: string, index?: number): Promise<void> {
+  const uri = `${getServerUrl()}/${STATUS_LISTS_PATH}/${listId}`
+  let lastError: Error | undefined
 
-      const credential = (await res.json()) as JsonObject
-      assertStatusListIssuer(credential, listId, issuerDid)
-      prepareBitstringStatusListCredential(credential, listId, index)
-
-      const verificationMethod = await resolveAssertionMethod(agent, issuerDid)
-      const vc = await signV2Credential(agent.context, {
-        credential,
-        verificationMethod: verificationMethod.id,
-      })
-
-      const patchRes = await fetchWithTimeout(uri, {
-        method: 'PATCH',
-        headers: { ...getApiKeyHeaders(), ...getIfMatchHeaders(res.headers.get('etag')) },
-        body: JSON.stringify({ vc }),
-      })
-      if (patchRes.ok) {
-        return
-      }
-
-      const errBody = await patchRes.text()
-      lastError = new Error(`Failed to update bitstring status list on server: ${patchRes.status} ${errBody}`)
-      if (patchRes.status !== 412) {
-        throw lastError
-      }
-      if (attempt + 1 >= STATUS_LIST_PATCH_MAX_ATTEMPTS) {
-        throw patchAttemptsExhausted(lastError, 'bitstring status list')
-      }
-
-      await delay(50 * (attempt + 1))
-      return attemptPatch(attempt + 1)
+  const attemptPatch = async (attempt: number): Promise<void> => {
+    const res = await fetchWithTimeout(uri, { headers: getApiKeyHeaders() })
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '')
+      throw new Error(
+        `Failed to fetch bitstring status list to update at ${uri}: ${res.status} ${res.statusText} ${errBody}`,
+      )
     }
 
-    return attemptPatch(0)
-  })
+    const credential = (await res.json()) as JsonObject
+    assertStatusListIssuer(credential, listId, issuerDid)
+    prepareBitstringStatusListCredential(credential, listId, index)
+
+    const verificationMethod = await resolveAssertionMethod(agent, issuerDid)
+    const vc = await signV2Credential(agent.context, {
+      credential,
+      verificationMethod: verificationMethod.id,
+    })
+
+    const patchRes = await fetchWithTimeout(uri, {
+      method: 'PATCH',
+      headers: { ...getApiKeyHeaders(), ...getIfMatchHeaders(res.headers.get('etag')) },
+      body: JSON.stringify({ vc }),
+    })
+    if (patchRes.ok) {
+      return
+    }
+
+    const errBody = await patchRes.text()
+    lastError = new Error(`Failed to update bitstring status list on server: ${patchRes.status} ${errBody}`)
+    if (patchRes.status !== 412) {
+      throw lastError
+    }
+    if (attempt + 1 >= STATUS_LIST_PATCH_MAX_ATTEMPTS) {
+      throw patchAttemptsExhausted(lastError, 'bitstring status list')
+    }
+
+    await delay(50 * (attempt + 1))
+    return attemptPatch(attempt + 1)
+  }
+
+  return attemptPatch(0)
 }

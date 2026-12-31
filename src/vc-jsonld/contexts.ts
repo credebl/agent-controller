@@ -3,8 +3,8 @@ import { contexts as credentialsV2Contexts } from '@digitalcredentials/credentia
 import { CREDENTIALS_V2_CONTEXT_URL, STATUS_V1_CONTEXT_URL } from './constants'
 
 /**
- * `https://www.w3.org/ns/credentials/v2` is sourced from the
- * `@digitalcredentials/credentials-v2-context` package (bundled with Credo's VC stack).
+ * `https://www.w3.org/ns/credentials/v2`, as published by the W3C. It has no `@vocab`: a term no context defines is
+ * left out of the signed data, so signing and verification refuse such terms (see `findUndefinedTerms`).
  */
 const CREDENTIALS_V2_CONTEXT = credentialsV2Contexts.get(CREDENTIALS_V2_CONTEXT_URL) as
   Record<string, unknown> | undefined
@@ -80,4 +80,40 @@ const INLINE_CONTEXTS: Record<string, Record<string, unknown> | undefined> = {
  */
 export function getInlineContext(url: string): Record<string, unknown> | undefined {
   return INLINE_CONTEXTS[url]
+}
+
+const STATUS_NS = 'https://www.w3.org/ns/credentials/status#'
+
+/**
+ * The draft of `credentials/v2` (`0.0.1-beta.0`) this agent signed with before it moved to the published context.
+ * Only for verifying what was signed then: other verifiers do not accept those signatures. It differs from the
+ * published context in the catch-all `@vocab` and in where the status message, reference and size are defined.
+ */
+function buildDraftV2Context(): Record<string, unknown> | undefined {
+  if (!CREDENTIALS_V2_CONTEXT) return undefined
+  const draft = structuredClone(CREDENTIALS_V2_CONTEXT) as { '@context': Record<string, any> }
+  const terms = draft['@context']
+  const list = terms.BitstringStatusList['@context']
+  const entry = terms.BitstringStatusListEntry['@context']
+
+  terms['@vocab'] = 'https://www.w3.org/ns/credentials/issuer-dependent#'
+  list.statusMessage = entry.statusMessage
+  list.statusReference = entry.statusReference
+  list.statusSize = {
+    '@id': `${STATUS_NS}statusSize`,
+    '@type': 'https://www.w3.org/2001/XMLSchema#positiveInteger',
+  }
+  delete entry.statusMessage
+  delete entry.statusReference
+  delete entry.statusSize
+  return draft
+}
+
+let draftV2Context: Record<string, unknown> | undefined
+
+/** {@link getInlineContext}, with the draft `credentials/v2` context instead of the published one. */
+export function getDraftInlineContext(url: string): Record<string, unknown> | undefined {
+  if (url !== CREDENTIALS_V2_CONTEXT_URL) return getInlineContext(url)
+  draftV2Context ??= buildDraftV2Context()
+  return draftV2Context
 }

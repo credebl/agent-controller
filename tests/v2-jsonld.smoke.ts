@@ -24,7 +24,9 @@ import { CREDENTIALS_V2_CONTEXT_URL, STATUS_V1_CONTEXT_URL } from '../src/vc-jso
 import { getInlineContext } from '../src/vc-jsonld/contexts'
 import { withInlineContexts } from '../src/vc-jsonld/documentLoader'
 import { signV2Credential } from '../src/vc-jsonld/signV2Credential'
+import { signV2Presentation, verifyV2Presentation } from '../src/vc-jsonld/v2Presentation'
 import { verifyV2Credential } from '../src/vc-jsonld/verifyV2Credential'
+import * as draftSigned from './fixtures/draftV2ContextSigned.json'
 import { assert, createSmokeAgent, uuid } from './smokeTestHelpers'
 
 async function main(): Promise<void> {
@@ -136,21 +138,17 @@ async function main(): Promise<void> {
     const v2020 = await verifyV2Credential(agent.context, { credential: signed2020 })
     assert(!v2020.isValid, 'Ed25519Signature2020 signs but fails verification with Ed25519VerificationKey2018 VM')
 
-    console.log('\n[7] status/v1 alongside credentials/v2 (Documented conflict)')
-    let conflictThrown = false
-    try {
-      await signV2Credential(agent.context, {
-        credential: {
-          ...statusCredential,
-          id: 'https://example.com/status-lists/2',
-          '@context': [CREDENTIALS_V2_CONTEXT_URL, STATUS_V1_CONTEXT_URL],
-        },
-        verificationMethod,
-      })
-    } catch (error) {
-      conflictThrown = (error as Error).message.includes('protected term')
-    }
-    assert(conflictThrown, 'credentials/v2 + status/v1 fails with a protected term redefinition')
+    console.log('\n[7] status/v1 alongside credentials/v2')
+    const signedBoth = await signV2Credential(agent.context, {
+      credential: {
+        ...statusCredential,
+        id: 'https://example.com/status-lists/2',
+        '@context': [CREDENTIALS_V2_CONTEXT_URL, STATUS_V1_CONTEXT_URL],
+      },
+      verificationMethod,
+    })
+    const bothVerified = await verifyV2Credential(agent.context, { credential: signedBoth as JsonObject })
+    assert(bothVerified.isValid, 'credentials/v2 + status/v1 signs and verifies')
 
     console.log('\n[8] unsupported proof type returns an invalid result')
     const unsupportedProof: JsonObject = {
@@ -188,6 +186,56 @@ async function main(): Promise<void> {
       credential: W3cV2JwtVerifiableCredential.fromCompact(signedJwt.encoded),
     })
     assert(jwtVerified.isValid, 'jwt_vc_json-ld verifies')
+
+    console.log('\n[10] terms the contexts do not define')
+    const undefinedTerm = {
+      ...credential,
+      credentialSubject: { id: 'did:example:subject', invoiceNumber: 'INV-1' },
+    }
+    const refusal = await signV2Credential(agent.context, { credential: undefinedTerm, verificationMethod }).then(
+      () => undefined,
+      (error) => error,
+    )
+    assert(
+      refusal?.statusCode === 400 && refusal.message.includes('invoiceNumber'),
+      'signing is refused, naming the term',
+    )
+    const added = { ...signed, credentialSubject: { ...(signed.credentialSubject as JsonObject), invoiceNumber: 'X' } }
+    const addedResult = await verifyV2Credential(agent.context, { credential: added as JsonObject })
+    assert(!addedResult.isValid, 'an undefined claim added after signing does not verify')
+
+    console.log('\n[11] signed with the draft credentials/v2 context by earlier versions')
+    for (const [name, old] of Object.entries({
+      'status list': draftSigned.statusList,
+      credential: draftSigned.credential,
+    }) as Array<[string, any]>) {
+      const result = await verifyV2Credential(agent.context, { credential: old })
+      assert(result.isValid, `${name} still verifies`)
+      const changed = JSON.parse(JSON.stringify(old))
+      if (name === 'status list') changed.credentialSubject.encodedList = 'uAAAA'
+      else changed.credentialSubject.invoiceNumber = 'INV-2'
+      assert(!(await verifyV2Credential(agent.context, { credential: changed })).isValid, `altered ${name} is rejected`)
+    }
+
+    console.log('\n[12] presentations of new and old credentials')
+    const own = (await signV2Credential(agent.context, {
+      credential: { ...credential, credentialSubject: { id: did, name: 'Alice' } },
+      verificationMethod,
+    })) as JsonObject
+    for (const [name, vc, valid] of [
+      ['new', own, true],
+      ['old', { ...draftSigned.credential, credentialSubject: draftSigned.credential.credentialSubject }, false],
+    ] as Array<[string, any, boolean]>) {
+      const vp = await signV2Presentation(agent.context, { credentials: [vc], verificationMethod, challenge: 'c1' })
+      const result = await verifyV2Presentation(agent.context, { presentation: vp, challenge: 'c1' })
+      // The old one is about someone else, so it gets past the proofs and stops at the holder check.
+      assert(
+        valid ? result.isValid : result.error?.message.includes('does not authenticate the credentialSubject') === true,
+        `${name} credential: proofs verify in a presentation`,
+      )
+      const wrong = await verifyV2Presentation(agent.context, { presentation: vp, challenge: 'c2' })
+      assert(!wrong.isValid && !wrong.error?.message.includes('credentialSubject'), `${name}: wrong challenge rejected`)
+    }
 
     console.log('\nALL SPIKE CHECKS PASSED')
   } finally {

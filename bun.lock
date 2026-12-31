@@ -18,7 +18,7 @@
         "@credo-ts/tenants": "0.7.4",
         "@didx509/core": "0.1.3",
         "@didx509/credo": "0.1.2",
-        "@digitalcredentials/credentials-v2-context": "^0.0.1-beta.0",
+        "@digitalcredentials/credentials-v2-context": "^1.0.0",
         "@hyperledger/anoncreds-nodejs": "^0.4.0",
         "@hyperledger/indy-vdr-nodejs": "^0.3.0",
         "@opentelemetry/api": "^1.9.1",
@@ -215,7 +215,7 @@
 
     "@digitalbazaar/security-context": ["@digitalbazaar/security-context@1.0.1", "", {}, "sha512-0WZa6tPiTZZF8leBtQgYAfXQePFQp2z5ivpCEN/iZguYYZ0TB9qRmWtan5XH6mNFuusHtMcyIzAcReyE6rZPhA=="],
 
-    "@digitalcredentials/credentials-v2-context": ["@digitalcredentials/credentials-v2-context@0.0.1-beta.0", "", {}, "sha512-i0AQXFnMeOqf2uKNBUcnN78mO8L9H91QKMdpDqsgDYzTIKGLnNCOOxbRbrJOimhR+soYO64xn54U8/R7Qx0nyA=="],
+    "@digitalcredentials/credentials-v2-context": ["@digitalcredentials/credentials-v2-context@1.0.0", "", {}, "sha512-n+zBS+fYlKfvDmt8jdpB6n6p2JRLo6v6A2BGLVmbqzHFvfdQZXS+t489TWipFmi5g3FV12/bDCILUpCrqswDvg=="],
 
     "@digitalcredentials/http-client": ["@digitalcredentials/http-client@5.0.4", "", { "dependencies": { "ky": "^1.0.1", "undici": "^6.6.2" } }, "sha512-TbbfFauhd5fUAcZ/6TDenTuYqkzqdEhxYk1Rqicxcz33B9rzvJcmT+/81KF9DrUXmu6gpoqCranT2UkZftsxZA=="],
 
@@ -1890,6 +1890,8 @@
     "@credo-ts/node/ws": ["ws@8.22.0", "", {}, "sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg=="],
 
     "@credo-ts/push-notifications/class-validator": ["class-validator@0.14.1", "", { "dependencies": { "@types/validator": "^13.11.8", "libphonenumber-js": "^1.10.53", "validator": "^13.9.0" } }, "sha512-2VEG9JICxIqTpoK1eMzZqaV+u/EiwEJkMGzTrZf6sU/fwsnOITVgYJ8yojSy6CaXtO9V0Cc6ZQZ8h8m4UBuLwQ=="],
+
+    "@digitalcredentials/vc/@digitalcredentials/credentials-v2-context": ["@digitalcredentials/credentials-v2-context@0.0.1-beta.0", "", {}, "sha512-i0AQXFnMeOqf2uKNBUcnN78mO8L9H91QKMdpDqsgDYzTIKGLnNCOOxbRbrJOimhR+soYO64xn54U8/R7Qx0nyA=="],
 
     "@eslint-community/eslint-utils/eslint-visitor-keys": ["eslint-visitor-keys@3.4.3", "", {}, "sha512-wpc+LXeiyiisxPlEkUzU6svyS1frIO3Mgxj1fdy7Pm8Ygzguax2N3Fa/D/ag1WqbOprdI+uY6wMUl8/a2G+iag=="],
 

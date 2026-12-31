@@ -3,7 +3,14 @@ import type { AgentContext, JsonObject } from '@credo-ts/core'
 import { Ed25519Signature2018, Ed25519Signature2020, asArray, parseDid, purposes, vcLibraries } from '@credo-ts/core'
 
 import { CREDENTIALS_V2_CONTEXT_URL, DEFAULT_V2_PROOF_TYPE } from './constants'
-import { resolveDocumentLoader, withInlineContexts } from './documentLoader'
+import { getDraftInlineContext } from './contexts'
+import {
+  findUndefinedTerms,
+  resolveDocumentLoader,
+  verifyWithV2Contexts,
+  withInlineContexts,
+  type JsonLdDocumentLoader,
+} from './documentLoader'
 import { createKmsKeyPairClass } from './kmsKeyPair'
 import { resolveSigningKey } from './signV2Credential'
 
@@ -34,7 +41,8 @@ export async function signV2Presentation(
   agentContext: AgentContext,
   options: SignV2PresentationOptions,
 ): Promise<JsonObject> {
-  const documentLoader = withInlineContexts(resolveDocumentLoader(agentContext))
+  const baseLoader = resolveDocumentLoader(agentContext)
+  let documentLoader = withInlineContexts(baseLoader)
   const WalletKeyPair = createKmsKeyPairClass(agentContext)
   const signingKey = await resolveSigningKey(agentContext, options.verificationMethod, documentLoader)
   const holder = parseDid(options.verificationMethod).did
@@ -53,6 +61,10 @@ export async function signV2Presentation(
     type: ['VerifiablePresentation'],
     holder,
     verifiableCredential: options.credentials,
+  }
+  // A credential signed with the draft context may carry terms only that one covers.
+  if (await findUndefinedTerms(presentation, documentLoader)) {
+    documentLoader = withInlineContexts(baseLoader, getDraftInlineContext)
   }
 
   return (await vcLibraries.vc.signPresentation({
@@ -94,25 +106,26 @@ export async function verifyV2Presentation(
   options: VerifyV2PresentationOptions,
 ): Promise<{ isValid: boolean; error?: Error }> {
   try {
-    const documentLoader = withInlineContexts(resolveDocumentLoader(agentContext))
     const WalletKeyPair = createKmsKeyPairClass(agentContext)
     const { presentation } = options
     const credentials = asArray(presentation.verifiableCredential) as JsonObject[]
 
-    const suites = [
-      ...suitesForProofs(presentation.proof, WalletKeyPair),
-      ...credentials.flatMap((credential) => suitesForProofs(credential.proof, WalletKeyPair)),
-    ]
-
-    const result = await vcLibraries.vc.verify({
-      presentation,
-      suite: suites,
-      challenge: options.challenge,
-      domain: options.domain,
-      documentLoader,
-      checkStatus: () => ({ verified: true }),
-    })
-    if (!result.verified) return { isValid: false, error: result.error ?? new Error('Presentation proof is invalid') }
+    const verify = async (documentLoader: JsonLdDocumentLoader): Promise<{ isValid: boolean; error?: Error }> => {
+      const result = await vcLibraries.vc.verify({
+        presentation,
+        suite: [
+          ...suitesForProofs(presentation.proof, WalletKeyPair),
+          ...credentials.flatMap((credential) => suitesForProofs(credential.proof, WalletKeyPair)),
+        ],
+        challenge: options.challenge,
+        domain: options.domain,
+        documentLoader,
+        checkStatus: () => ({ verified: true }),
+      })
+      return { isValid: result.verified, error: result.error }
+    }
+    const result = await verifyWithV2Contexts(presentation, resolveDocumentLoader(agentContext), verify)
+    if (!result.isValid) return { isValid: false, error: result.error ?? new Error('Presentation proof is invalid') }
 
     const holders = new Set(
       asArray(presentation.proof).map((proof) => parseDid((proof as Record<string, string>).verificationMethod).did),

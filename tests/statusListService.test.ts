@@ -87,6 +87,7 @@ function listCredential(subjectOverrides: Record<string, unknown> = {}): JsonObj
 function makeAgent() {
   return {
     context: { contextCorrelationId: 'test' },
+    config: { logger: { warn: jest.fn() } },
     dependencyManager: {
       resolve: jest.fn(() => ({ createJwsCompact: jest.fn(async () => 'legacy.jwt') })),
     },
@@ -138,6 +139,7 @@ describe('checkAndCreateBitstringStatusList', () => {
         verificationMethod: 'did:web:issuer.example#key-1',
       }),
     )
+    expect(signV2Mock.mock.calls[0][1].credential.credentialSubject).not.toHaveProperty('statusSize')
   })
 
   it('rejects list sizes below the minimum bitstring length before calling the server', () => {
@@ -201,6 +203,28 @@ describe('checkAndCreateBitstringStatusList', () => {
       /not a bitstring status list credential/,
     )
     expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('signs a list from the draft context again, with the same bits', async () => {
+    const old = () => response(listCredential({ statusSize: 1, revoked: true }), 200, '"v1"')
+    fetchMock.mockResolvedValueOnce(old()).mockResolvedValueOnce(old()).mockResolvedValueOnce(response('', 200))
+
+    await checkAndCreateBitstringStatusList(agent, LIST_ID, ISSUER)
+
+    const [, patch] = fetchMock.mock.calls[2]
+    expect(patch).toMatchObject({ method: 'PATCH', headers: { 'If-Match': '"v1"' } })
+    const { credentialSubject } = JSON.parse(patch.body).vc
+    expect(credentialSubject).not.toHaveProperty('statusSize')
+    const bits = decodeBitstring(credentialSubject.encodedList)
+    expect([getBit(bits, 0), getBit(bits, 1), getBit(bits, 2)]).toEqual([false, true, false])
+  })
+
+  it('still uses the list when signing it again fails', async () => {
+    const old = () => response(listCredential({ statusSize: 1 }))
+    fetchMock.mockResolvedValueOnce(old()).mockResolvedValueOnce(old()).mockResolvedValueOnce(response('down', 500))
+
+    await expect(checkAndCreateBitstringStatusList(agent, LIST_ID, ISSUER)).resolves.toBeUndefined()
+    expect(agent.config.logger.warn).toHaveBeenCalledTimes(1)
   })
 
   it('leaves an existing compatible list untouched', async () => {

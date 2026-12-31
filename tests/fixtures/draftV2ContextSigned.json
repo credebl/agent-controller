@@ -1,0 +1,41 @@
+{
+  "statusList": {
+    "@context": ["https://www.w3.org/ns/credentials/v2", "https://w3id.org/security/suites/ed25519-2018/v1"],
+    "type": ["VerifiableCredential", "BitstringStatusListCredential"],
+    "issuer": "did:key:z6MktxoGSa2J3QkrGQWfqJpGf8zRGQFQPYr3QBw4kcskrrmU",
+    "validFrom": "2026-12-01T00:00:00Z",
+    "id": "https://status.example/status-lists/1",
+    "credentialSubject": {
+      "id": "https://status.example/status-lists/1#list",
+      "type": "BitstringStatusList",
+      "statusPurpose": "revocation",
+      "encodedList": "uH4sIAAAAAAAAA-3BMQ0AAAgDsPm_BQcQ7KCqAAAAAAAAAAAAAAAAAOA3Aw",
+      "statusSize": 1
+    },
+    "proof": {
+      "verificationMethod": "did:key:z6MktxoGSa2J3QkrGQWfqJpGf8zRGQFQPYr3QBw4kcskrrmU#z6MktxoGSa2J3QkrGQWfqJpGf8zRGQFQPYr3QBw4kcskrrmU",
+      "type": "Ed25519Signature2018",
+      "created": "2026-12-31T06:44:46Z",
+      "proofPurpose": "assertionMethod",
+      "jws": "eyJhbGciOiJFZERTQSIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il19..neOQfMT-eyp_BduyW9UWi11GFMBuM-MWhXyRITbsP7xSsYBRfvdb-M-jlXEOBWTOYFo5HeFV4bxcZZDtEhd2Aw"
+    }
+  },
+  "credential": {
+    "@context": ["https://www.w3.org/ns/credentials/v2", "https://w3id.org/security/suites/ed25519-2018/v1"],
+    "type": ["VerifiableCredential"],
+    "issuer": "did:key:z6MktxoGSa2J3QkrGQWfqJpGf8zRGQFQPYr3QBw4kcskrrmU",
+    "validFrom": "2026-12-01T00:00:00Z",
+    "id": "urn:uuid:1",
+    "credentialSubject": {
+      "id": "did:example:s",
+      "invoiceNumber": "INV-1"
+    },
+    "proof": {
+      "verificationMethod": "did:key:z6MktxoGSa2J3QkrGQWfqJpGf8zRGQFQPYr3QBw4kcskrrmU#z6MktxoGSa2J3QkrGQWfqJpGf8zRGQFQPYr3QBw4kcskrrmU",
+      "type": "Ed25519Signature2018",
+      "created": "2026-12-31T06:44:46Z",
+      "proofPurpose": "assertionMethod",
+      "jws": "eyJhbGciOiJFZERTQSIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il19..W-m5g_RU3efkuKNczBNDUoEbyAONtD0NbrHPje85ZGWAbrPGJQu7qMXIdRr1nhwMQsOWK3vIDyKUFQsrdDn9BQ"
+    }
+  }
+}

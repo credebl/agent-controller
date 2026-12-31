@@ -12,8 +12,15 @@ import {
   vcLibraries,
 } from '@credo-ts/core'
 
+import { BadRequestError } from '../errors/errors'
+
 import { DEFAULT_V2_PROOF_TYPE, SUPPORTED_V2_PROOF_TYPES } from './constants'
-import { resolveDocumentLoader, withInlineContexts, type JsonLdDocumentLoader } from './documentLoader'
+import {
+  findUndefinedTerms,
+  resolveDocumentLoader,
+  withInlineContexts,
+  type JsonLdDocumentLoader,
+} from './documentLoader'
 import { createKmsKeyPairClass } from './kmsKeyPair'
 
 const SUITE_CLASSES: Record<string, any> = {
@@ -85,6 +92,7 @@ function inferProofType(verificationMethodType: string): SupportedV2ProofType {
  * Signs a VCDM 2.0 (`ldp_vc`) credential using Credo's low-level Data Integrity
  * primitives, working around the (V1-only) `W3cJsonLdVerifiableCredential` model.
  *
+ * @throws BadRequestError when a term is not defined by the credential's contexts, as the signature would not cover it.
  * @returns The signed credential as a plain JSON object (raw proof, no V1 model).
  */
 export async function signV2Credential(
@@ -92,6 +100,9 @@ export async function signV2Credential(
   options: SignV2CredentialOptions,
 ): Promise<Record<string, unknown>> {
   const documentLoader = withInlineContexts(options.documentLoader ?? resolveDocumentLoader(agentContext))
+  const undefinedTerms = await findUndefinedTerms(options.credential, documentLoader)
+  if (undefinedTerms) throw new BadRequestError(`The credential cannot be signed: ${undefinedTerms.message}`)
+
   const WalletKeyPair = createKmsKeyPairClass(agentContext)
   const { publicJwk: signingKey, verificationMethodType } = await resolveSigningKeyWithType(
     agentContext,

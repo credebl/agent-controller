@@ -64,7 +64,7 @@ The following scripts are available:
 
 ## Limitations
 
-- The inline `credentials/v2` and `status/v1` contexts cannot be combined in one JSON-LD document when a status term is redefined as protected; keep status entries in credentials that use a compatible context set.
 - `Ed25519Signature2020` can sign with an `Ed25519VerificationKey2018` key, but verification with that key type is not supported. Use a matching 2020 key and suite for VCDM 2.0 credentials.
-- Only `statusSize: 1` bitstring lists are supported.
+- Only `statusSize: 1` bitstring lists are supported. It is the default, so the lists this agent signs leave it out.
+- Lists signed by versions that bundled a draft of `credentials/v2` verify only in this agent. They are signed again, with the same bits, the next time an offer or a revocation uses them.
 - Status-list index values must be non-negative safe integers inside the published list.

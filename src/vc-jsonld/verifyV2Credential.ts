@@ -3,7 +3,7 @@ import type { AgentContext, JsonObject } from '@credo-ts/core'
 import { Ed25519Signature2018, Ed25519Signature2020, asArray, vcLibraries } from '@credo-ts/core'
 
 import { SUPPORTED_V2_PROOF_TYPES } from './constants'
-import { resolveDocumentLoader, withInlineContexts, type JsonLdDocumentLoader } from './documentLoader'
+import { resolveDocumentLoader, verifyWithV2Contexts, type JsonLdDocumentLoader } from './documentLoader'
 import { createKmsKeyPairClass } from './kmsKeyPair'
 
 const SUITE_CLASSES: Record<string, any> = {
@@ -44,7 +44,6 @@ export async function verifyV2Credential(
   agentContext: AgentContext,
   options: VerifyV2CredentialOptions,
 ): Promise<VerifyV2CredentialResult> {
-  const documentLoader = withInlineContexts(options.documentLoader ?? resolveDocumentLoader(agentContext))
   const WalletKeyPair = createKmsKeyPairClass(agentContext)
 
   const proofs = asArray((options.credential as { proof?: unknown }).proof) as Array<Record<string, unknown>>
@@ -61,30 +60,36 @@ export async function verifyV2Credential(
     }
   }
 
-  const suites = proofs.map((proof) => {
-    const SuiteClass = getSuiteClass(proof.type as string)
-    return new SuiteClass({
-      LDKeyClass: WalletKeyPair,
-      proof: { verificationMethod: proof.verificationMethod },
-      date: proof.created,
-      useNativeCanonize: false,
+  const createSuites = () =>
+    proofs.map((proof) => {
+      const SuiteClass = getSuiteClass(proof.type as string)
+      return new SuiteClass({
+        LDKeyClass: WalletKeyPair,
+        proof: { verificationMethod: proof.verificationMethod },
+        date: proof.created,
+        useNativeCanonize: false,
+      })
     })
-  })
 
-  const verifyOptions: Record<string, unknown> = {
-    credential: options.credential,
-    suite: suites,
-    documentLoader,
-    checkStatus: options.checkStatus ?? (() => ({ verified: true })),
+  const verify = async (documentLoader: JsonLdDocumentLoader): Promise<VerifyV2CredentialResult> => {
+    const verifyOptions: Record<string, unknown> = {
+      credential: options.credential,
+      suite: createSuites(),
+      documentLoader,
+      checkStatus: options.checkStatus ?? (() => ({ verified: true })),
+    }
+    if (options.proofPurpose) verifyOptions.purpose = options.proofPurpose
+
+    const result = await vcLibraries.vc.verifyCredential(verifyOptions)
+    const { verified: isValid, ...remainingResult } = result
+
+    return {
+      isValid,
+      validations: { vcJs: { isValid, ...remainingResult } },
+      error: result.error,
+    }
   }
-  if (options.proofPurpose) verifyOptions.purpose = options.proofPurpose
 
-  const result = await vcLibraries.vc.verifyCredential(verifyOptions)
-  const { verified: isValid, ...remainingResult } = result
-
-  return {
-    isValid,
-    validations: { vcJs: { isValid, ...remainingResult } },
-    error: result.error,
-  }
+  const baseLoader = options.documentLoader ?? resolveDocumentLoader(agentContext)
+  return { validations: {}, ...(await verifyWithV2Contexts(options.credential, baseLoader, verify)) }
 }
