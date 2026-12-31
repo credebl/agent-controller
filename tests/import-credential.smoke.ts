@@ -156,7 +156,36 @@ async function main(): Promise<void> {
       })
       return signed.securedCredential
     }
-    const jsonLd = [
+    const signJwt = async (type: string, id?: string, extra: Extra = {}): Promise<string> => {
+      const credential = {
+        '@context': [V1],
+        type: ['VerifiableCredential', type],
+        issuer: issuer.did,
+        issuanceDate: iso(-2 * day),
+        credentialSubject: subject(id),
+        ...extra,
+      }
+      const signed = await issuerAgent.w3cCredentials.signCredential({
+        format: ClaimFormat.JwtVc,
+        alg: 'EdDSA',
+        credential: JsonTransformer.fromJSON(credential, W3cCredential),
+        verificationMethod: issuer.didUrl,
+      })
+      return signed.serializedJwt
+    }
+    const editJwt = (jwt: string, edit: (claims: any) => void) => {
+      const [head, body, signature] = jwt.split('.')
+      const claims = JSON.parse(Buffer.from(body, 'base64url').toString())
+      edit(claims)
+      return [head, Buffer.from(JSON.stringify(claims)).toString('base64url'), signature].join('.')
+    }
+    const w3c: Array<{
+      name: string
+      sign: (type: string, id?: string, extra?: Extra) => Promise<any>
+      base?: string
+      end: string
+    }> = [
+      { name: 'VCDM 1.1 JWT', sign: signJwt, end: 'expirationDate' },
       {
         name: 'VCDM 1.1',
         sign: signV1,
@@ -183,10 +212,11 @@ async function main(): Promise<void> {
       claims: [{ path: ['given_name'] }],
       ...extra,
     })
-    const ldpQuery = (base: string, type: string, extra: Extra = {}) => ({
+    // A JWT credential is matched by its types as written, a JSON-LD credential by its expanded types
+    const w3cQuery = (base: string | undefined, type: string, extra: Extra = {}) => ({
       id: 'q',
-      format: 'ldp_vc',
-      meta: { type_values: [[base, `${VOCAB}${type}`]] },
+      format: base ? 'ldp_vc' : 'jwt_vc_json',
+      meta: { type_values: [base ? [base, `${VOCAB}${type}`] : ['VerifiableCredential', type]] },
       ...extra,
     })
 
@@ -266,10 +296,10 @@ async function main(): Promise<void> {
     outcome = await presentToCredo(sdQuery('urn:x509'), x509Bound.id)
     assert(outcome === '200 ResponseVerified', `SD-JWT: x509 signed is presented and verified (${outcome})`)
 
-    for (const [index, { name, sign, base }] of jsonLd.entries()) {
+    for (const [index, { name, sign, base }] of w3c.entries()) {
       const imported = await importIt(await sign(`Bound${index}`, holder.did))
       assert(imported.holderBinding.id === holder.did, `${name}: bound`)
-      outcome = await presentToCredo(ldpQuery(base, `Bound${index}`), imported.id)
+      outcome = await presentToCredo(w3cQuery(base, `Bound${index}`), imported.id)
       assert(outcome === '200 ResponseVerified', `${name}: bound is presented and verified (${outcome})`)
     }
 
@@ -291,7 +321,7 @@ async function main(): Promise<void> {
         state: 'state-1',
         dcql_query: JSON.stringify({ credentials: [query] }),
         client_metadata: JSON.stringify({
-          vp_formats_supported: { 'dc+sd-jwt': { 'sd-jwt_alg_values': ['EdDSA'] }, ldp_vc: {} },
+          vp_formats_supported: { 'dc+sd-jwt': { 'sd-jwt_alg_values': ['EdDSA'] }, jwt_vc_json: {}, ldp_vc: {} },
         }),
       })
       const response: any = await holderService.acceptPresentationRequest(request, {
@@ -327,14 +357,21 @@ async function main(): Promise<void> {
     )
     assert(received === undefined, 'nothing was sent to the verifier')
 
-    for (const [index, { name, sign, base }] of jsonLd.entries()) {
+    for (const [index, { name, sign, base }] of w3c.entries()) {
       const credential = await sign(`Unbound${index}`)
       assert((await importIt(credential)).holderBinding.method === 'none', `${name}: unbound`)
-      const token = await presentPlain(ldpQuery(base, `Unbound${index}`, noBinding))
-      assert(JSON.stringify(token.proof) === JSON.stringify(credential.proof), `${name}: the credential itself is sent`)
-      assert(!token.verifiableCredential, `${name}: it is not wrapped in a presentation`)
+      const token = await presentPlain(w3cQuery(base, `Unbound${index}`, noBinding))
+      if (typeof credential === 'string') {
+        assert(token === credential, `${name}: the credential itself is sent`)
+      } else {
+        assert(
+          JSON.stringify(token.proof) === JSON.stringify(credential.proof),
+          `${name}: the credential itself is sent`,
+        )
+        assert(!token.verifiableCredential, `${name}: it is not wrapped in a presentation`)
+      }
       await rejects(
-        () => presentPlain(ldpQuery(base, `Unbound${index}`)),
+        () => presentPlain(w3cQuery(base, `Unbound${index}`)),
         /cannot be satisfied/,
         `${name}: refused if binding is required`,
       )
@@ -384,7 +421,28 @@ async function main(): Promise<void> {
     )
     const otherIssuer = { trustedIssuers: [{ method: 'did', issuance: holder.did }] }
     await rejects(() => importIt(good, otherIssuer), /not trusted/, 'SD-JWT: untrusted issuer')
-    await rejects(() => importIt('a.b.c'), /must be a compact SD-JWT/, 'plain JWT')
+    await rejects(() => importIt('o2d2ZXJzaW9u'), /must be a compact SD-JWT/, 'an mdoc')
+    await rejects(() => importIt('a.b.c'), /verification failed/, 'JWT: cannot be decoded')
+    const jwtVc = await signJwt('X', holder.did)
+    const unsigned = `${Buffer.from('{"alg":"none"}').toString('base64url')}.${jwtVc.split('.')[1]}.AA`
+    await rejects(() => importIt(unsigned), /verification failed/, 'JWT: alg none')
+    await rejects(
+      () => importIt(editJwt(jwtVc, (claims) => delete claims.vc)),
+      /valid 'vc' claim/,
+      'JWT: not a credential',
+    )
+    await rejects(
+      async () => importIt(await signJwt('X', holder.did, { expirationDate: iso(-day) })),
+      /expired/,
+      'JWT: the reason is reported',
+    )
+    const v2Jwt = await issuerAgent.w3cV2Credentials.signCredential({
+      format: ClaimFormat.JwtW3cVc,
+      alg: 'EdDSA',
+      credential: JsonTransformer.fromJSON({ ...v2Body('X', holder.did), '@context': [V2] }, W3cV2Credential),
+      verificationMethod: issuer.didUrl,
+    })
+    await rejects(() => importIt(v2Jwt.encoded), /vc\+jwt\) are not supported/, 'JWT: VCDM 2.0')
     await rejects(() => importIt({ hello: 'world' }), /verification failed/, 'not a credential')
 
     const bits = new Uint8Array(16384)
@@ -416,10 +474,15 @@ async function main(): Promise<void> {
       },
     })
 
-    for (const { name, sign, end } of jsonLd) {
+    for (const { name, sign, end } of w3c) {
       const valid = await sign('X', holder.did)
       await rejects(
-        () => importIt({ ...valid, credentialSubject: { id: holder.did, name: 'Mallory' } }),
+        () =>
+          importIt(
+            typeof valid === 'string'
+              ? editJwt(valid, (claims) => (claims.vc.credentialSubject.name = 'Mallory'))
+              : { ...valid, credentialSubject: { id: holder.did, name: 'Mallory' } },
+          ),
         /verification failed/,
         `${name}: tampered`,
       )
@@ -451,7 +514,7 @@ async function main(): Promise<void> {
       await rejects(() => importIt(valid, otherIssuer), /trusted|not supported/, `${name}: untrusted issuer`)
 
       // The verify endpoint must agree with the import on what is not valid
-      const isValid = async (credential: JsonObject) =>
+      const isValid = async (credential: JsonObject | string) =>
         (await verifyW3cCredential(holderAgent, { credential })).isValid as boolean
       const otherStatus = { credentialStatus: { ...credentialStatus, type: 'OtherStatus' } }
       assert(await isValid(valid), `${name}: verify accepts a valid credential`)
@@ -465,13 +528,13 @@ async function main(): Promise<void> {
     const after =
       (await holderAgent.genericRecords.getAll()).length +
       ((await holderService.getW3cCredentials(request)) as any[]).length
-    assert(before === after, 'no rejected JSON-LD credential was stored')
+    assert(before === after, 'no rejected W3C credential was stored')
     assert(
       beforeSd === ((await holderService.getSdJwtCredentials(request)) as any[]).length,
       'no rejected SD-JWT was stored',
     )
 
-    for (const { name, sign } of jsonLd) {
+    for (const { name, sign } of w3c) {
       const notRevoked = await importIt(await sign('X', holder.did, status('2')))
       assert(notRevoked.id, `${name}: a credential that is not revoked is imported`)
     }

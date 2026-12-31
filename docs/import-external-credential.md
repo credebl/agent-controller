@@ -14,11 +14,20 @@ credential.
 }
 ```
 
-| Field            | Meaning                                                                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `credential`     | Required. A compact SD-JWT VC as issued, ending with `~`, or a W3C JSON-LD credential object with `proof`. |
-| `trustedIssuers` | Optional. Issuer DIDs to accept. Not supported for VCDM 2.0 with an `Ed25519Signature2018`/`2020` proof.   |
-| `tags`           | Optional. Stored with the credential, as in `request-credential`.                                          |
+| Field            | Meaning                                                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `credential`     | Required. One of the formats below.                                                                      |
+| `trustedIssuers` | Optional. Issuer DIDs to accept. Not supported for VCDM 2.0 with an `Ed25519Signature2018`/`2020` proof. |
+| `tags`           | Optional. Stored with the credential, as in `request-credential`.                                        |
+
+| Credential                     | Send as                                       | Response `format` |
+| ------------------------------ | --------------------------------------------- | ----------------- |
+| SD-JWT VC                      | the compact string as issued, ending with `~` | `dc+sd-jwt`       |
+| W3C VCDM 1.1 JWT               | the compact JWT string                        | `jwt_vc_json`     |
+| W3C JSON-LD (VCDM 1.1 and 2.0) | the JSON object with its `proof`              | `ldp_vc`          |
+
+A W3C JWT must be signed with a DID key, and have a `vc` claim, `iss` and `nbf`. A VCDM 2.0 JWT (`vc+jwt`) is refused,
+because a DCQL query cannot request one.
 
 **Without `trustedIssuers`, a DID issuer is not checked against any list**: a valid signature of any DID is accepted.
 An SD-JWT VC signed with a certificate must always chain to the agent's trust list.
@@ -38,17 +47,17 @@ An SD-JWT VC signed with a certificate must always chain to the agent's trust li
 
 ## Holder binding
 
-| `holderBinding.method` | The credential names                      | Can be presented to                                                    |
-| ---------------------- | ----------------------------------------- | ---------------------------------------------------------------------- |
-| `did`                  | a DID (`cnf.kid`, `credentialSubject.id`) | any verifier                                                           |
-| `jwk`                  | a key (`cnf.jwk`)                         | any verifier                                                           |
-| `none`                 | no holder                                 | a verifier that sets `require_cryptographic_holder_binding` to `false` |
+| `holderBinding.method` | The credential names                             | Can be presented to                                                    |
+| ---------------------- | ------------------------------------------------ | ---------------------------------------------------------------------- |
+| `did`                  | a DID (`cnf.kid`, `sub`, `credentialSubject.id`) | any verifier                                                           |
+| `jwk`                  | a key (`cnf.jwk`)                                | any verifier                                                           |
+| `none`                 | no holder                                        | a verifier that sets `require_cryptographic_holder_binding` to `false` |
 
 The holder's private key must already be in the wallet, because a presentation is signed with it. Create or import the
 DID before importing the credential. A `cnf.jwk` key is found when it belongs to one of the wallet's DIDs.
 
-A credential without holder binding is sent as it is: an SD-JWT VC without a key binding JWT, and an `ldp_vc` as the
-credential itself, not in a presentation. Whoever has a copy can present it. Such a credential is presented through DCQL
+A credential without holder binding is sent as it is: an SD-JWT VC without a key binding JWT, and a `jwt_vc_json` or
+`ldp_vc` as the credential itself, not in a presentation. Whoever has a copy can present it. Such a credential is presented through DCQL
 only, and this agent's own verifier cannot request it, because Credo does not support
 `require_cryptographic_holder_binding: false` there.
 
@@ -60,11 +69,11 @@ All answer `400`, and nothing is stored:
 - the credential is expired or not valid yet;
 - the credential is revoked, or its status cannot be checked. Status lists are fetched only from
   `STATUS_LIST_SERVER_URL` and `STATUS_LIST_ALLOWED_ORIGINS`, so **add the external issuer's status list origin there**.
-  For JSON-LD only `BitstringStatusListEntry` is supported;
+  For W3C credentials only `BitstringStatusListEntry` is supported;
 - the issuer is not in `trustedIssuers`, or its certificate is not trusted;
 - the holder key is not in this wallet, or the subject id is not a DID;
 - the SD-JWT VC already has a key binding JWT;
-- the format is not supported, for example a JWT credential or an mdoc.
+- the format is not supported, for example a VCDM 2.0 JWT or an mdoc.
 
 ## Presenting it
 

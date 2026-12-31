@@ -35,6 +35,10 @@ const ldp = (credentialSubjectIds: string[]) => ({
   claimFormat: 'ldp_vc',
   credentialRecord: { firstCredential: { credentialSubjectIds, jsonCredential: { proof: 'v1' } } },
 })
+const jwtVc = (credentialSubjectIds: string[]) => ({
+  claimFormat: 'jwt_vc',
+  credentialRecord: { firstCredential: { credentialSubjectIds, serializedJwt: 'a.b.c' } },
+})
 const create = (credentialQueryToCredential: object) =>
   service.createPresentation({}, { credentialQueryToCredential, challenge: 'nonce', domain: 'verifier' })
 
@@ -66,6 +70,13 @@ describe('installUnboundPresentations', () => {
 
     expect(Object.keys(credoCreatePresentation.mock.calls[0][1].credentialQueryToCredential)).toEqual(['a'])
     expect(encodedDcqlPresentation).toEqual({ a: ['credo'], b: [{ proof: 'v1' }] })
+  })
+
+  it('returns a JWT credential without a subject id as it is, and leaves one with a subject id to Credo', async () => {
+    const { encodedDcqlPresentation } = await create({ a: [jwtVc(['did:key:holder'])], b: [jwtVc([])] })
+
+    expect(Object.keys(credoCreatePresentation.mock.calls[0][1].credentialQueryToCredential)).toEqual(['a'])
+    expect(encodedDcqlPresentation).toEqual({ a: ['credo'], b: ['a.b.c'] })
   })
 
   it('refuses to confirm transaction data without a holder key', async () => {

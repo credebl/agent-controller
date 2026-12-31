@@ -7,18 +7,22 @@ import {
   SdJwtVcRecord,
   W3cCredentialRecord,
   W3cJsonLdVerifiableCredential,
+  W3cJwtVerifiableCredential,
   W3cV2CredentialRecord,
   W3cV2DataIntegrityVerifiableCredential,
 } from '@credo-ts/core'
 
 import { BadRequestError, BaseError } from '../../../errors/errors'
 import { isSdJwtCredential, verifySdJwtVcCredential } from '../../../utils/sdJwtVcVerifier'
-import { verifyW3cCredential } from '../../../utils/w3cCredentialVerifier'
+import { isVcdm2Credential, verifyW3cCredential } from '../../../utils/w3cCredentialVerifier'
 import { getVcdm2SubjectIds, hasDataIntegrityProof, isVcdm2JsonLdCredential } from '../../../vc-jsonld/ldpV2Record'
 import { ldpVcV2RecordProps } from '../../../vc-jsonld/v2Presentation'
 
 import { holderService } from './holder.service'
 import { resolveSdJwtHolderBinding, resolveSubjectHolderBinding } from './importedCredentialBinding'
+
+/** A compact JWT: three base64url parts. An mdoc has no dots, and an SD-JWT VC has a `~`. */
+const COMPACT_JWT = /^[\w-]+\.[\w-]+\.[\w-]+$/
 
 /**
  * Stores credentials that reached the holder outside OID4VCI and DIDComm. Each one is verified first, and must be
@@ -28,11 +32,15 @@ export class CredentialImportService {
   public async importCredential(agentReq: Req, body: ImportCredentialBody): Promise<ImportCredentialResponse> {
     const { credential } = body
     if (isSdJwtCredential(credential)) return await this.importSdJwtVc(agentReq, credential, body)
+    if (typeof credential === 'string' && COMPACT_JWT.test(credential)) {
+      return await this.importJwtVc(agentReq, credential, body)
+    }
     if (credential && typeof credential === 'object' && !Array.isArray(credential)) {
       return await this.importJsonLd(agentReq, credential as JsonObject, body)
     }
     throw new BadRequestError(
-      '"credential" must be a compact SD-JWT VC string or a W3C JSON-LD credential object with a "proof".',
+      '"credential" must be a compact SD-JWT VC string, a W3C JWT credential string, or a W3C JSON-LD credential ' +
+        'object with a "proof".',
     )
   }
 
@@ -55,9 +63,25 @@ export class CredentialImportService {
     return toResponse(await agent.sdJwtVc.store({ record }), 'dc+sd-jwt', binding)
   }
 
+  private async importJwtVc(agentReq: Req, credential: string, { trustedIssuers, tags }: ImportCredentialBody) {
+    const { agent } = agentReq
+    if (isVcdm2Credential(credential)) {
+      throw new BadRequestError(
+        'W3C VCDM 2.0 JWT credentials (vc+jwt) are not supported, because a DCQL query cannot request them',
+      )
+    }
+    await this.assertValidW3c(agentReq, credential, trustedIssuers)
+
+    const parsed = W3cJwtVerifiableCredential.fromSerializedJwt(credential)
+    const binding = await resolveSubjectHolderBinding(agent.context, parsed.credentialSubjectIds)
+    const record = W3cCredentialRecord.fromCredential(parsed)
+    this.applyTags(record, tags)
+    return toResponse(await agent.w3cCredentials.store({ record }), 'jwt_vc_json', binding)
+  }
+
   private async importJsonLd(agentReq: Req, credential: JsonObject, { trustedIssuers, tags }: ImportCredentialBody) {
     const { agent } = agentReq
-    await this.assertValidJsonLd(agentReq, credential, trustedIssuers)
+    await this.assertValidW3c(agentReq, credential, trustedIssuers)
 
     if (!isVcdm2JsonLdCredential(credential)) {
       const parsed = W3cJsonLdVerifiableCredential.fromJson(credential)
@@ -86,9 +110,9 @@ export class CredentialImportService {
     return toResponse(record, 'ldp_vc', binding)
   }
 
-  private async assertValidJsonLd(
+  private async assertValidW3c(
     agentReq: Req,
-    credential: JsonObject,
+    credential: JsonObject | string,
     trustedIssuers: ImportCredentialBody['trustedIssuers'],
   ) {
     let result
@@ -103,10 +127,12 @@ export class CredentialImportService {
       throw invalidCredential((error as Error).message)
     }
 
-    const { revocation, error } = result
+    const { revocation, error, validations } = result
     if (!result.isValid) {
       throw invalidCredential(
-        revocation.revoked ? 'it is revoked' : (revocation.error ?? (error as Error | undefined)?.message),
+        revocation.revoked
+          ? 'it is revoked'
+          : (revocation.error ?? (error as Error | undefined)?.message ?? getValidationError(validations)),
       )
     }
   }
@@ -115,6 +141,12 @@ export class CredentialImportService {
     const sanitized = holderService.sanitizeTags(tags)
     if (sanitized) record.setTags(sanitized)
   }
+}
+
+/** Credo reports a check that failed under `validations`, e.g. an expired JWT credential under `dataModel`. */
+function getValidationError(validations: unknown): string | undefined {
+  const results = Object.values((validations ?? {}) as Record<string, { isValid?: boolean; error?: Error } | undefined>)
+  return results.find((validation) => validation?.isValid === false && validation.error)?.error?.message
 }
 
 function invalidCredential(reason: string | undefined) {

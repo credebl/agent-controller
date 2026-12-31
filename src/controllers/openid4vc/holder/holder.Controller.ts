@@ -111,8 +111,8 @@ export class HolderController extends Controller {
 
   /**
    * Store a credential received from outside OID4VCI and DIDComm, so it can be presented over OID4VP. Accepts a compact
-   * SD-JWT VC or a W3C JSON-LD credential. The credential is verified first, and rejected when it is invalid, expired,
-   * revoked, or bound to a holder key that is not in this wallet.
+   * SD-JWT VC, a W3C VCDM 1.1 JWT credential or a W3C JSON-LD credential. The credential is verified first, and
+   * rejected when it is invalid, expired, revoked, or bound to a holder key that is not in this wallet.
    */
   @Post('import-credential')
   public async importCredential(

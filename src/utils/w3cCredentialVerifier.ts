@@ -134,7 +134,7 @@ function hasBitstringStatusEntry(credential: unknown): boolean {
   })
 }
 
-function isVcdm2Credential(credential: unknown): boolean {
+export function isVcdm2Credential(credential: unknown): boolean {
   return hasV2Context(getClaims(credential))
 }
 

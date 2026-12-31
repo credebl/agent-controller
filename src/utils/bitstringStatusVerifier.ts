@@ -70,7 +70,9 @@ function parseCredential(input: JsonObject | string): ParsedCredential {
   const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as JsonObject
   const vc = asJsonObject(claims.vc)
   const credential = vc ?? claims
-  return { credential, issuerId: getIssuerId(credential) }
+  // A VCDM 1.1 JWT can name its issuer in `iss` only
+  const iss = typeof claims.iss === 'string' ? claims.iss : undefined
+  return { credential, issuerId: getIssuerId(credential) ?? iss }
 }
 
 function getIssuerId(credential: JsonObject): string | undefined {

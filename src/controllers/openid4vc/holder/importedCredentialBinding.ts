@@ -30,7 +30,7 @@ export async function resolveSdJwtHolderBinding(
 }
 
 /**
- * Checks that the wallet can sign as the subject of a JSON-LD credential. A credential without a subject id has no
+ * Checks that the wallet can sign as the subject of a W3C credential. A credential without a subject id has no
  * holder binding. A subject id that is not a DID names a holder who cannot prove it, which no presentation supports.
  */
 export async function resolveSubjectHolderBinding(

@@ -2827,6 +2827,7 @@
 				"type": "string",
 				"enum": [
 					"dc+sd-jwt",
+					"jwt_vc_json",
 					"ldp_vc"
 				]
 			},
@@ -2910,7 +2911,7 @@
 								"$ref": "#/components/schemas/Record_string.unknown_"
 							}
 						],
-						"description": "A compact SD-JWT VC as issued (ending with `~`), or a W3C JSON-LD credential with its `proof`."
+						"description": "A compact SD-JWT VC as issued (ending with `~`), a W3C VCDM 1.1 JWT credential, or a W3C JSON-LD credential with\nits `proof`."
 					},
 					"trustedIssuers": {
 						"items": {
@@ -8782,7 +8783,7 @@
 						}
 					}
 				},
-				"description": "Store a credential received from outside OID4VCI and DIDComm, so it can be presented over OID4VP. Accepts a compact\nSD-JWT VC or a W3C JSON-LD credential. The credential is verified first, and rejected when it is invalid, expired,\nrevoked, or bound to a holder key that is not in this wallet.",
+				"description": "Store a credential received from outside OID4VCI and DIDComm, so it can be presented over OID4VP. Accepts a compact\nSD-JWT VC, a W3C VCDM 1.1 JWT credential or a W3C JSON-LD credential. The credential is verified first, and\nrejected when it is invalid, expired, revoked, or bound to a holder key that is not in this wallet.",
 				"tags": [
 					"oid4vc holders"
 				],

@@ -134,6 +134,17 @@ describe('verifyBitstringStatus', () => {
     expect(result).toMatchObject({ checked: true, revoked: true, verified: true })
   })
 
+  it('rejects a status list of a different issuer when a JWT names its issuer in iss only', async () => {
+    const { issuer: _issuer, ...vc } = makeCredential()
+    const result = await verifyBitstringStatus(agentContext, makeJwt({ iss: ISSUER, vc }), {
+      ...defaultOptions(),
+      fetchImpl: jest.fn(async () => jsonResponse(makeList({ issuer: 'did:key:z6Mkother' }))),
+    })
+
+    expect(result.verified).toBe(false)
+    expect(result.error).toMatch(/issuer does not match/)
+  })
+
   it('handles VCDM 2.0 JWT credentials with top-level claims', async () => {
     const credential = makeCredential()
     const result = await verifyBitstringStatus(agentContext, makeJwt(credential), {

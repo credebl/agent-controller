@@ -76,7 +76,10 @@ export type CredentialNotificationResult =
 export type CredentialTags = Record<string, string | string[] | undefined>
 
 export interface ImportCredentialBody {
-  /** A compact SD-JWT VC as issued (ending with `~`), or a W3C JSON-LD credential with its `proof`. */
+  /**
+   * A compact SD-JWT VC as issued (ending with `~`), a W3C VCDM 1.1 JWT credential, or a W3C JSON-LD credential with
+   * its `proof`.
+   */
   credential: string | Record<string, unknown>
   /**
    * Issuer DIDs to accept. When omitted, any issuer whose signature verifies is accepted, except that a certificate
@@ -87,7 +90,7 @@ export interface ImportCredentialBody {
   tags?: CredentialTags
 }
 
-export type ImportedCredentialFormat = 'dc+sd-jwt' | 'ldp_vc'
+export type ImportedCredentialFormat = 'dc+sd-jwt' | 'jwt_vc_json' | 'ldp_vc'
 
 /**
  * How an imported credential is bound to this wallet. `none`: the credential names no holder, so it can only be
