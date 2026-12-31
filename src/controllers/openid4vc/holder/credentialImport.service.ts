@@ -109,29 +109,11 @@ export class CredentialImportService {
         revocation.revoked ? 'it is revoked' : (revocation.error ?? (error as Error | undefined)?.message),
       )
     }
-    assertWithinValidityPeriod(credential)
-    // Only Bitstring Status Lists are read; another status type is not checked by every verifier used above
-    if (credential.credentialStatus && !revocation.checked) {
-      throw invalidCredential('its credentialStatus type is not supported, so revocation could not be checked')
-    }
   }
 
   private applyTags(record: BaseRecordAny, tags: ImportCredentialBody['tags']) {
     const sanitized = holderService.sanitizeTags(tags)
     if (sanitized) record.setTags(sanitized)
-  }
-}
-
-/** Credo verifies the proof of a VCDM 2.0 Data Integrity credential but not its validity period. */
-function assertWithinValidityPeriod(credential: JsonObject) {
-  const from = credential.validFrom ?? credential.issuanceDate
-  const until = credential.validUntil ?? credential.expirationDate
-  // Written so that a date that cannot be parsed (NaN) fails too
-  if (from !== undefined && !(Date.parse(String(from)) <= Date.now())) {
-    throw invalidCredential(`it is not valid before ${String(from)}`)
-  }
-  if (until !== undefined && !(Date.parse(String(until)) >= Date.now())) {
-    throw invalidCredential(`it expired on ${String(until)}`)
   }
 }
 

@@ -24,6 +24,7 @@ import type { Request as Req } from 'express'
 import {
   DcqlError,
   GenericRecord,
+  RecordNotFoundError,
   Mdoc,
   SdJwtVcRecord,
   MdocRecord,
@@ -42,7 +43,7 @@ import {
 } from '@credo-ts/openid4vc'
 
 import { StatusException } from '../../../errors/StatusException'
-import { BadRequestError } from '../../../errors/errors'
+import { BadRequestError, NotFoundError } from '../../../errors/errors'
 import { LDP_VC_V2_RECORD_TAG } from '../../../vc-jsonld/ldpV2Record'
 import { installOpenId4VciV2LdpHolder } from '../../../vc-jsonld/oid4vciV2Holder'
 import { CredentialType } from '../types/holder.types'
@@ -831,7 +832,18 @@ export class HolderService {
     }
   }
 
-  public async deleteCredential(agentReq: Req, { credentialId, credentialType }: DeleteCredentialBody) {
+  public async deleteCredential(agentReq: Req, body: DeleteCredentialBody) {
+    try {
+      return await this.deleteCredentialRecord(agentReq, body)
+    } catch (error) {
+      if (error instanceof RecordNotFoundError) {
+        throw new NotFoundError(`Credential with id ${body.credentialId} not found`)
+      }
+      throw error
+    }
+  }
+
+  private async deleteCredentialRecord(agentReq: Req, { credentialId, credentialType }: DeleteCredentialBody) {
     if (credentialType === CredentialType.W3C_VC) {
       const v2Record = await agentReq.agent.genericRecords.findById(credentialId)
       if (v2Record?.getTags()[LDP_VC_V2_RECORD_TAG] === 'true') {

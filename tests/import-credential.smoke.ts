@@ -37,6 +37,7 @@ import { holderService } from '../src/controllers/openid4vc/holder/holder.servic
 import { encodeBitstring } from '../src/utils/bitstring'
 import { CustomDocumentLoader } from '../src/utils/customDocumentLoader'
 import '../src/utils/oid4vc-agent'
+import { verifyW3cCredential } from '../src/utils/w3cCredentialVerifier'
 import { signV2Credential } from '../src/vc-jsonld/signV2Credential'
 import { assert, uuid } from './smokeTestHelpers'
 
@@ -343,6 +344,15 @@ async function main(): Promise<void> {
     const before =
       (await holderAgent.genericRecords.getAll()).length +
       ((await holderService.getW3cCredentials(request)) as any[]).length
+    for (const credentialType of ['w3c-vc', 'sd-jwt-vc', 'mso_mdoc']) {
+      const missing: any = await holderService
+        .deleteCredential(request, { credentialId: uuid(), credentialType } as any)
+        .then(
+          () => undefined,
+          (error) => error,
+        )
+      assert(missing?.statusCode === 404, `deleting a missing ${credentialType} credential: ${missing?.message}`)
+    }
     const beforeSd = ((await holderService.getSdJwtCredentials(request)) as any[]).length
 
     const good = await signSdJwt('urn:x', { method: 'did', didUrl: holder.didUrl })
@@ -366,6 +376,11 @@ async function main(): Promise<void> {
       async () => importIt(await signSdJwt('urn:x', jwkOf(stranger.verificationMethod))),
       /not in this wallet/,
       'SD-JWT: key of another wallet',
+    )
+    await rejects(
+      () => importIt(good, { trustedIssuers: null }),
+      /"trustedIssuers" must be/,
+      'SD-JWT: trustedIssuers is null',
     )
     const otherIssuer = { trustedIssuers: [{ method: 'did', issuance: holder.did }] }
     await rejects(() => importIt(good, otherIssuer), /not trusted/, 'SD-JWT: untrusted issuer')
@@ -434,6 +449,18 @@ async function main(): Promise<void> {
         `${name}: unknown status type`,
       )
       await rejects(() => importIt(valid, otherIssuer), /trusted|not supported/, `${name}: untrusted issuer`)
+
+      // The verify endpoint must agree with the import on what is not valid
+      const isValid = async (credential: JsonObject) =>
+        (await verifyW3cCredential(holderAgent, { credential })).isValid as boolean
+      const otherStatus = { credentialStatus: { ...credentialStatus, type: 'OtherStatus' } }
+      assert(await isValid(valid), `${name}: verify accepts a valid credential`)
+      assert(!(await isValid(await sign('X', holder.did, { [end]: iso(-day) }))), `${name}: verify refuses expired`)
+      assert(
+        !(await isValid(await sign('X', holder.did, { [start]: iso(day) }))),
+        `${name}: verify refuses not yet valid`,
+      )
+      assert(!(await isValid(await sign('X', holder.did, otherStatus))), `${name}: verify refuses unknown status type`)
     }
     const after =
       (await holderAgent.genericRecords.getAll()).length +

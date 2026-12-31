@@ -4,6 +4,7 @@ import type { AgentContext, SdJwtVcApi } from '@credo-ts/core'
 import { BadRequestError } from '../errors/errors'
 
 import { STATUS_LIST_DESTINATION_NOT_ALLOWED, withRestrictedStatusListFetches } from './statusListFetchPolicy'
+import { assertTrustedIssuerDids } from './trustedIssuers'
 
 /**
  * Failures that are safe to show a caller. Anything else can carry text from a server named in the credential,
@@ -98,16 +99,7 @@ function assertValidOptions({
   ) {
     throw new BadRequestError('"requiredClaimKeys" must be an array of claim names.')
   }
-  // Only DIDs: a caller supplied x509 entry would replace the agent's certificate trust list
-  if (
-    trustedIssuers !== undefined &&
-    !(
-      Array.isArray(trustedIssuers) &&
-      trustedIssuers.every((issuer) => issuer?.method === 'did' && isNonEmptyString(issuer.issuance))
-    )
-  ) {
-    throw new BadRequestError('"trustedIssuers" must be an array of { "method": "did", "issuance": "<did>" }.')
-  }
+  assertTrustedIssuerDids(trustedIssuers)
 }
 
 function isNonEmptyString(value: unknown): value is string {

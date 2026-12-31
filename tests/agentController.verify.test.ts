@@ -81,7 +81,7 @@ const fromSerializedJwtMock = Jwt.fromSerializedJwt as Mock<any>
 function makeRequest() {
   return {
     agent: {
-      context: { contextCorrelationId: 'test' },
+      context: { contextCorrelationId: 'test', config: { validitySkewSeconds: 30 } },
       config: { logger: { info: jest.fn() } },
       w3cCredentials: { verifyCredential: jest.fn(async () => ({ isValid: true, verifier: 'v1' })) },
       w3cV2Credentials: { verifyCredential: jest.fn(async () => ({ isValid: true, verifier: 'v2' })) },
@@ -246,6 +246,94 @@ describe('AgentController.verifyCredential', () => {
     expect(result.isValid).toBe(false)
     expect(result.verified).toBe(false)
     expect(result.revocation).toEqual(failedStatus)
+  })
+})
+
+describe('AgentController.verifyCredential: status, validity period and trustedIssuers', () => {
+  const controller = new AgentController()
+  const { credentialStatus: _status, ...dataIntegrity } = V2_DATA_INTEGRITY_CREDENTIAL
+  const unsupported = { credentialStatus: { type: 'StatusList2021Entry' } }
+  const NOT_CHECKED = { checked: false, revoked: false, verified: true }
+  const offset = (ms: number) => new Date(Date.now() + ms).toISOString()
+
+  it.each([
+    ['VCDM 1.1', V1_CREDENTIAL],
+    ['VCDM 2.0', V2_CREDENTIAL],
+    ['VCDM 2.0 DataIntegrityProof', dataIntegrity],
+  ])('marks a %s credential with an unsupported credentialStatus type as invalid', async (_name, credential) => {
+    verifyBitstringMock.mockResolvedValue(NOT_CHECKED)
+
+    const result = await controller.verifyCredential(makeRequest(), { credential: { ...credential, ...unsupported } })
+
+    expect(result).toMatchObject({
+      isValid: false,
+      verified: false,
+      revocation: { checked: false, verified: false, error: expect.stringContaining('not supported') },
+    })
+  })
+
+  it('marks a JWT credential with an unsupported credentialStatus type as invalid', async () => {
+    verifyBitstringMock.mockResolvedValue(NOT_CHECKED)
+    fromSerializedJwtMock.mockReturnValue({ payload: { additionalClaims: { ...V2_CREDENTIAL, ...unsupported } } })
+
+    const result = await controller.verifyCredential(makeRequest(), { credential: 'header.payload.signature' })
+
+    expect(result).toMatchObject({ isValid: false, revocation: { verified: false } })
+  })
+
+  it('accepts an unsupported credentialStatus type when the caller turns the status check off', async () => {
+    verifyBitstringMock.mockResolvedValue(NOT_CHECKED)
+
+    const result = await controller.verifyCredential(makeRequest(), {
+      credential: { ...dataIntegrity, ...unsupported },
+      verifyCredentialStatus: false,
+    })
+
+    expect(result).toMatchObject({ isValid: true, revocation: NOT_CHECKED })
+  })
+
+  it('accepts a credential without credentialStatus', async () => {
+    verifyBitstringMock.mockResolvedValue(NOT_CHECKED)
+
+    const result = await controller.verifyCredential(makeRequest(), { credential: dataIntegrity })
+
+    expect(result).toMatchObject({ isValid: true, revocation: NOT_CHECKED })
+  })
+
+  it.each([
+    ['expired', { validUntil: offset(-60_000) }, 'expired on'],
+    ['not valid yet', { validFrom: offset(60_000) }, 'not valid before'],
+    ['with an unreadable date', { validUntil: 'soon' }, 'expired on'],
+  ])('marks a DataIntegrityProof credential %s as invalid', async (_name, period, message) => {
+    const result = await controller.verifyCredential(makeRequest(), { credential: { ...dataIntegrity, ...period } })
+
+    expect(result).toMatchObject({
+      isValid: false,
+      verified: false,
+      error: { message: expect.stringContaining(message) },
+    })
+  })
+
+  it('accepts a DataIntegrityProof credential within its validity period and the clock skew', async () => {
+    const credential = { ...dataIntegrity, validFrom: offset(5_000), validUntil: offset(60_000) }
+
+    expect(await controller.verifyCredential(makeRequest(), { credential })).toMatchObject({ isValid: true })
+  })
+
+  it.each([
+    ['null', null],
+    ['a string', 'did:web:issuer.example'],
+    ['a list of strings', ['did:web:issuer.example']],
+    ['an x509 entry', [{ method: 'x509', issuance: ['MII'] }]],
+    ['an empty issuance', [{ method: 'did', issuance: '' }]],
+  ])('refuses trustedIssuers that is %s', async (_name, trustedIssuers) => {
+    const request = makeRequest()
+
+    // The mocked ErrorHandlingService returns the error, which the controller then throws
+    await expect(
+      controller.verifyCredential(request, { credential: V1_CREDENTIAL, trustedIssuers }),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('"trustedIssuers" must be') })
+    expect(request.agent.w3cCredentials.verifyCredential).not.toHaveBeenCalled()
   })
 })
 
