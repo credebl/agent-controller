@@ -281,6 +281,16 @@ describe('AgentController.verifyCredential: status, validity period and trustedI
     expect(result).toMatchObject({ isValid: false, revocation: { verified: false } })
   })
 
+  it('does not let a checked status entry hide one of an unsupported type', async () => {
+    const credentialStatus = [V2_DATA_INTEGRITY_CREDENTIAL.credentialStatus, unsupported.credentialStatus]
+
+    const result = await controller.verifyCredential(makeRequest(), {
+      credential: { ...dataIntegrity, credentialStatus },
+    })
+
+    expect(result).toMatchObject({ isValid: false, revocation: { verified: false } })
+  })
+
   it('accepts an unsupported credentialStatus type when the caller turns the status check off', async () => {
     verifyBitstringMock.mockResolvedValue(NOT_CHECKED)
 
@@ -303,7 +313,13 @@ describe('AgentController.verifyCredential: status, validity period and trustedI
   it.each([
     ['expired', { validUntil: offset(-60_000) }, 'expired on'],
     ['not valid yet', { validFrom: offset(60_000) }, 'not valid before'],
-    ['with an unreadable date', { validUntil: 'soon' }, 'expired on'],
+    ['with an unreadable date', { validUntil: 'soon' }, 'not a valid date'],
+    ['with a date that does not exist', { validFrom: '2023-02-29T00:00:00Z' }, 'not a valid date'],
+    [
+      'with a reversed period inside the clock skew',
+      { validFrom: offset(5_000), validUntil: offset(-5_000) },
+      'is after validUntil',
+    ],
   ])('marks a DataIntegrityProof credential %s as invalid', async (_name, period, message) => {
     const result = await controller.verifyCredential(makeRequest(), { credential: { ...dataIntegrity, ...period } })
 
@@ -312,6 +328,12 @@ describe('AgentController.verifyCredential: status, validity period and trustedI
       verified: false,
       error: { message: expect.stringContaining(message) },
     })
+  })
+
+  it('accepts February 29 of a leap year', async () => {
+    const credential = { ...dataIntegrity, validFrom: '2024-02-29T00:00:00Z' }
+
+    expect(await controller.verifyCredential(makeRequest(), { credential })).toMatchObject({ isValid: true })
   })
 
   it('accepts a DataIntegrityProof credential within its validity period and the clock skew', async () => {

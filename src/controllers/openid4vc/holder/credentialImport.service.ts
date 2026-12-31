@@ -56,7 +56,11 @@ export class CredentialImportService {
     const result = await verifySdJwtVcCredential(agent.context, agent.sdJwtVc, { credential, trustedIssuers })
     if (!result.isValid) throw invalidCredential(result.error)
 
-    const { holder } = agent.sdJwtVc.fromCompact(credential)
+    const { holder, payload } = agent.sdJwtVc.fromCompact(credential)
+    // Credo only checks that `vct` is present, but stores and matches credentials by it as text
+    if (typeof payload.vct !== 'string' || payload.vct.length === 0) {
+      throw invalidCredential("'vct' must be a non-empty string")
+    }
     const { binding, kmsKeyId } = await resolveSdJwtHolderBinding(agent.context, holder)
     const record = new SdJwtVcRecord({ credentialInstances: [{ compactSdJwtVc: credential, kmsKeyId }] })
     this.applyTags(record, tags)
@@ -85,14 +89,16 @@ export class CredentialImportService {
 
     if (!isVcdm2JsonLdCredential(credential)) {
       const parsed = W3cJsonLdVerifiableCredential.fromJson(credential)
-      const binding = await resolveSubjectHolderBinding(agent.context, parsed.credentialSubjectIds)
+      const binding = await resolveSubjectHolderBinding(agent.context, parsed.credentialSubjectIds, {
+        requireEd25519: true,
+      })
       const record = W3cCredentialRecord.fromCredential(parsed)
       this.applyTags(record, tags)
       return toResponse(await agent.w3cCredentials.store({ record }), 'ldp_vc', binding)
     }
 
     const [subjectIds] = getVcdm2SubjectIds([credential])
-    const binding = await resolveSubjectHolderBinding(agent.context, subjectIds)
+    const binding = await resolveSubjectHolderBinding(agent.context, subjectIds, { requireEd25519: true })
     if (hasDataIntegrityProof(credential)) {
       const record = W3cV2CredentialRecord.fromCredential(
         W3cV2DataIntegrityVerifiableCredential.fromObject({ ...credential, proof: credential.proof }),

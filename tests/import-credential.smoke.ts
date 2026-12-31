@@ -14,8 +14,11 @@ import {
   Agent,
   ClaimFormat,
   ConsoleLogger,
+  DidDocument,
   DidsModule,
   JsonTransformer,
+  JwsService,
+  JwtPayload,
   KeyDidRegistrar,
   KeyDidResolver,
   Kms,
@@ -66,7 +69,7 @@ function createAgent(label: string, app?: express.Express, baseUrl?: string) {
       dids: new DidsModule({ registrars: [new KeyDidRegistrar()], resolvers: [new KeyDidResolver()] }),
       w3cCredentials: new W3cCredentialsModule({ documentLoader: CustomDocumentLoader }),
       w3cV2Credentials: new W3cV2CredentialsModule(),
-      x509: new X509Module({ getTrustedCertificatesForVerification: async () => trustedCertificates }),
+      x509: new X509Module({ getTrustedCertificatesForVerification: () => Promise.resolve(trustedCertificates) }),
       openid4vc: new OpenId4VcModule(app ? ({ app, verifier: { baseUrl } } as any) : {}),
     },
   }) as any
@@ -303,6 +306,46 @@ async function main(): Promise<void> {
       assert(outcome === '200 ResponseVerified', `${name}: bound is presented and verified (${outcome})`)
     }
 
+    // --- Holder keys other than the DID's Ed25519 authentication key
+    const p256Did = (
+      await holderAgent.dids.create({
+        method: 'key',
+        options: { createKey: { type: { kty: 'EC', crv: 'P-256' } } },
+      })
+    ).didState.did as string
+    const p256Bound = await importIt(await signJwt('P256', p256Did))
+    outcome = await presentToCredo(w3cQuery(undefined, 'P256'), p256Bound.id)
+    assert(outcome === '200 ResponseVerified', `VCDM 1.1 JWT: P-256 bound is presented and verified (${outcome})`)
+
+    // A DID document that defines its keys inline, with a wallet key for `#owned` but not for `#auth`, which signs
+    const newHolderKey = () => holderAgent.kms.createKey({ type: { kty: 'OKP', crv: 'Ed25519' } })
+    const [authKey, ownedKey] = [await newHolderKey(), await newHolderKey()]
+    const webDid = 'did:web:holder.example'
+    const inlineMethod = (fragment: string, { publicJwk: { kid: _kid, ...publicKeyJwk } }: any) => ({
+      id: `${webDid}#${fragment}`,
+      type: 'JsonWebKey2020',
+      controller: webDid,
+      publicKeyJwk,
+    })
+    await holderAgent.dids.import({
+      did: webDid,
+      didDocument: DidDocument.fromJSON({
+        '@context': ['https://www.w3.org/ns/did/v1'],
+        id: webDid,
+        authentication: [inlineMethod('auth', authKey), inlineMethod('owned', ownedKey)],
+      }),
+      keys: [{ kmsKeyId: ownedKey.keyId, didDocumentRelativeKeyId: '#owned' }],
+    })
+    const inlineBound = await importIt(
+      await signSdJwt('urn:inline', {
+        method: 'jwk',
+        jwk: Kms.PublicJwk.fromPublicJwk(inlineMethod('owned', ownedKey).publicKeyJwk),
+      }),
+    )
+    assert(inlineBound.holderBinding.method === 'jwk', 'SD-JWT: a key defined under authentication is found')
+    outcome = await presentToCredo(sdQuery('urn:inline'), inlineBound.id)
+    assert(outcome === '200 ResponseVerified', `SD-JWT: it is presented and verified (${outcome})`)
+
     // --- Credentials without holder binding, presented to a verifier that does not require it
     let received: any
     app.post('/plain-verifier', express.urlencoded({ extended: true, limit: '1mb' }), (req, res) => {
@@ -395,7 +438,7 @@ async function main(): Promise<void> {
     const good = await signSdJwt('urn:x', { method: 'did', didUrl: holder.didUrl })
     const [jwt, ...rest] = good.split('~')
     const [head, body, signature] = jwt.split('.')
-    const flipped = `${head}.${body}.${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`
+    const flipped = `${head}.${body}.${signature.startsWith('A') ? 'B' : 'A'}${signature.slice(1)}`
     await rejects(() => importIt([flipped, ...rest].join('~')), /verification failed/, 'SD-JWT: tampered')
     await rejects(() => importIt(`${good}a.b.c`), /key binding JWT/, 'SD-JWT: with a KB-JWT')
     const past = Math.floor(Date.now() / 1000) - 3600
@@ -421,6 +464,16 @@ async function main(): Promise<void> {
     )
     const otherIssuer = { trustedIssuers: [{ method: 'did', issuance: holder.did }] }
     await rejects(() => importIt(good, otherIssuer), /not trusted/, 'SD-JWT: untrusted issuer')
+    const issuerKeys = (await issuerAgent.dids.resolveCreatedDidDocumentWithKeys(issuer.did)).keys
+    for (const vct of [5, { a: 1 }, ['a', 'b'], '']) {
+      // Credo refuses to sign these, so the JWT is signed directly
+      const jws = await issuerAgent.dependencyManager.resolve(JwsService).createJwsCompact(issuerAgent.context, {
+        payload: new JwtPayload({ iss: issuer.did, additionalClaims: { vct } }),
+        keyId: issuerKeys?.[0]?.kmsKeyId ?? getPublicJwkFromVerificationMethod(issuer.verificationMethod).legacyKeyId,
+        protectedHeaderOptions: { typ: 'dc+sd-jwt', alg: 'EdDSA', kid: issuer.didUrl },
+      })
+      await rejects(() => importIt(`${jws}~`), /'vct' must be/, `SD-JWT: vct ${JSON.stringify(vct)}`)
+    }
     await rejects(() => importIt('o2d2ZXJzaW9u'), /must be a compact SD-JWT/, 'an mdoc')
     await rejects(() => importIt('a.b.c'), /verification failed/, 'JWT: cannot be decoded')
     const jwtVc = await signJwt('X', holder.did)
@@ -474,7 +527,7 @@ async function main(): Promise<void> {
       },
     })
 
-    for (const { name, sign, end } of w3c) {
+    for (const { name, sign, base, end } of w3c) {
       const valid = await sign('X', holder.did)
       await rejects(
         () =>
@@ -503,6 +556,14 @@ async function main(): Promise<void> {
         /is not a DID/,
         `${name}: subject is not a DID`,
       )
+      await rejects(
+        async () => importIt(await sign('X', `${webDid}#owned`)),
+        /not in this wallet/,
+        `${name}: the authentication key that signs is missing`,
+      )
+      if (base) {
+        await rejects(async () => importIt(await sign('X', p256Did)), /not an Ed25519 key/, `${name}: P-256 holder`)
+      }
       await rejects(async () => importIt(await sign('X', holder.did, status('1'))), /revoked/, `${name}: revoked`)
       const { credentialStatus } = status('1')
       await rejects(
@@ -511,6 +572,24 @@ async function main(): Promise<void> {
         /not (currently )?supported/,
         `${name}: unknown status type`,
       )
+      if (name.startsWith('VCDM 2.0')) {
+        const mixed = [status('2').credentialStatus, { ...status('3').credentialStatus, type: 'OtherStatus' }]
+        await rejects(
+          async () => importIt(await sign('X', holder.did, { credentialStatus: mixed })),
+          /not supported/,
+          `${name}: a second status entry of an unknown type`,
+        )
+        await rejects(
+          async () => importIt(await sign('X', holder.did, { validFrom: '2024-02-30T00:00:00Z' })),
+          /is not a valid date/,
+          `${name}: a date that does not exist`,
+        )
+        await rejects(
+          async () => importIt(await sign('X', holder.did, { validFrom: iso(9000), validUntil: iso(-9000) })),
+          /verification failed/,
+          `${name}: a reversed validity period`,
+        )
+      }
       await rejects(() => importIt(valid, otherIssuer), /trusted|not supported/, `${name}: untrusted issuer`)
 
       // The verify endpoint must agree with the import on what is not valid

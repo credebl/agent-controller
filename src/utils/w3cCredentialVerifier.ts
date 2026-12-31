@@ -53,16 +53,13 @@ export async function verifyW3cCredential(
       credential: W3cV2DataIntegrityVerifiableCredential.fromObject(credential),
       ...credoVerificationOptions,
     })
-    // Credo checks the proof of a Data Integrity credential but not its validity period
-    const message = signedCred.isValid
-      ? getValidityPeriodError(credential, agent.context.config.validitySkewSeconds * 1000)
-      : undefined
-    if (message) signedCred = { ...signedCred, isValid: false, error: { message } }
+    signedCred = withCheckedValidityPeriod(agent, credential, signedCred)
   } else if (isV2) {
     if (credentialOptions.trustedIssuers !== undefined) {
       throw new BadRequestError('"trustedIssuers" is not supported for VCDM 2.0 JSON-LD credentials.')
     }
     signedCred = await verifyV2Credential(agent.context, { credential, ...credentialOptions })
+    signedCred = withCheckedValidityPeriod(agent, credential, signedCred)
   } else {
     const transformedCredential = JsonTransformer.fromJSON(credential, W3cJsonLdVerifiableCredential)
     signedCred = (await agent.w3cCredentials.verifyCredential({
@@ -86,27 +83,51 @@ export async function verifyW3cCredential(
   }
 }
 
+/**
+ * Adds the validity period of a VCDM 2.0 JSON-LD credential to its result. Credo does not check it for a Data Integrity
+ * proof, and the legacy suites accept a date that does not exist.
+ */
+function withCheckedValidityPeriod<T extends { isValid: boolean }>(
+  agent: W3cVerifierAgent,
+  credential: Record<string, unknown>,
+  result: T,
+): T {
+  if (!result.isValid) return result
+  const message = getValidityPeriodError(credential, agent.context.config.validitySkewSeconds * 1000)
+  return message ? { ...result, isValid: false, error: { message } } : result
+}
+
 function getValidityPeriodError(
   { validFrom, validUntil }: Record<string, unknown>,
   clockSkewMs: number,
 ): string | undefined {
-  // Written so that a date that cannot be parsed (NaN) fails too
-  if (validFrom !== undefined && !(Date.parse(String(validFrom)) <= Date.now() + clockSkewMs)) {
-    return `Credential is not valid before ${String(validFrom)}`
-  }
-  if (validUntil !== undefined && !(Date.parse(String(validUntil)) >= Date.now() - clockSkewMs)) {
-    return `Credential expired on ${String(validUntil)}`
-  }
+  const from = validFrom === undefined ? -Infinity : parseDateTime(validFrom)
+  const until = validUntil === undefined ? Infinity : parseDateTime(validUntil)
+  if (Number.isNaN(from)) return `validFrom '${String(validFrom)}' is not a valid date`
+  if (Number.isNaN(until)) return `validUntil '${String(validUntil)}' is not a valid date`
+  // Checked without the clock skew, which would let a short reversed period pass
+  if (from > until) return 'Credential validFrom is after validUntil'
+  if (from > Date.now() + clockSkewMs) return `Credential is not valid before ${String(validFrom)}`
+  if (until < Date.now() - clockSkewMs) return `Credential expired on ${String(validUntil)}`
   return undefined
 }
 
-/** A `credentialStatus` that was not checked must not look like one that was checked and is not revoked. */
+/** A date-time in milliseconds, or `NaN`, also for a day that does not exist: `Date.parse` moves February 30 to March. */
+function parseDateTime(value: unknown): number {
+  const [, year, month, day] = /^(\d{4})-(\d{2})-(\d{2})T/i.exec(String(value)) ?? []
+  const daysInMonth = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
+  return Number(day) <= daysInMonth ? Date.parse(String(value)) : NaN
+}
+
+/** A `credentialStatus` entry that was not checked must not look like one that was checked and is not revoked. */
 function requireCheckedStatus(
   credential: unknown,
   status: BitstringStatusVerificationResult,
   verifyCredentialStatus: unknown,
 ): BitstringStatusVerificationResult {
-  if (status.checked || verifyCredentialStatus === false || !getClaims(credential)?.credentialStatus) return status
+  if (verifyCredentialStatus === false || !getClaims(credential)?.credentialStatus) return status
+  if (status.revoked || !status.verified) return status
+  if (status.checked && getStatusEntries(credential).every(isBitstringStatusEntry)) return status
   return {
     ...status,
     verified: false,
@@ -122,16 +143,15 @@ function withDisabledCredoStatusCheck(credential: unknown, options: Record<strin
 }
 
 function hasBitstringStatusEntry(credential: unknown): boolean {
-  const raw = getClaims(credential)?.credentialStatus
-  const statuses = Array.isArray(raw) ? raw : [raw]
-  return statuses.some((status) => {
-    if (!status || typeof status !== 'object' || Array.isArray(status)) {
-      return false
-    }
-    const type = (status as Record<string, unknown>).type
-    const types = typeof type === 'string' ? [type] : Array.isArray(type) ? type : []
-    return types.includes(BITSTRING_STATUS_LIST_ENTRY_TYPE)
-  })
+  return getStatusEntries(credential).some(isBitstringStatusEntry)
+}
+
+function getStatusEntries(credential: unknown): unknown[] {
+  return [getClaims(credential)?.credentialStatus].flat()
+}
+
+function isBitstringStatusEntry(entry: unknown): boolean {
+  return [(entry as { type?: unknown } | null | undefined)?.type].flat().includes(BITSTRING_STATUS_LIST_ENTRY_TYPE)
 }
 
 export function isVcdm2Credential(credential: unknown): boolean {

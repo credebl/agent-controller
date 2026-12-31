@@ -63,7 +63,7 @@ only, and this agent's own verifier cannot request it, because Credo does not su
 
 ## Errors
 
-All answer `400`, and nothing is stored:
+These answer `400`, and nothing is stored:
 
 - the proof is invalid, or the credential was changed;
 - the credential is expired or not valid yet;
@@ -72,8 +72,13 @@ All answer `400`, and nothing is stored:
   For W3C credentials only `BitstringStatusListEntry` is supported;
 - the issuer is not in `trustedIssuers`, or its certificate is not trusted;
 - the holder key is not in this wallet, or the subject id is not a DID;
+- a JSON-LD credential is bound to a DID whose first authentication key is not Ed25519, for example P-256. No
+  presentation of it could be signed. The other formats accept such a key;
+- the `vct` of the SD-JWT VC is not a non-empty string;
 - the SD-JWT VC already has a key binding JWT;
 - the format is not supported, for example a VCDM 2.0 JWT or an mdoc.
+
+A request body of the wrong shape, such as `trustedIssuers: null`, answers `422`.
 
 ## Presenting it
 
